@@ -177,6 +177,16 @@
     flex:1; background:var(--panel2); border:1px solid var(--border);
     color:var(--text); padding:7px 8px; border-radius:6px; font-size:12px;
   }
+  .modal input[type="text"]:not(.hex){
+    flex:1; background:var(--panel2); border:1px solid var(--border);
+    color:var(--text); padding:7px 8px; border-radius:6px; font-size:12px;
+  }
+  .modal textarea{
+    width:100%; background:var(--panel2); border:1px solid var(--border);
+    color:var(--text); padding:8px 10px; border-radius:8px; font-size:13px;
+    font-family:'JetBrains Mono', monospace; resize:vertical; outline:none;
+  }
+  .modal textarea:focus{ border-color:var(--accent-dim); }
   input[type="number"]{
     background:var(--panel2); border:1px solid var(--border);
     color:var(--text); padding:6px 8px; border-radius:6px; font-size:12px;
@@ -281,6 +291,18 @@
   #selectionBox .handle[data-handle="sw"]{ bottom:-6px; left:-6px; cursor:nesw-resize; }
   #selectionBox .handle[data-handle="w"]{ top:50%; left:-6px; margin-top:-5.5px; cursor:ew-resize; }
 
+  /* ---------- in-place text editing ---------- */
+  .inline-text-editor{
+    position:absolute; z-index:10;
+    min-width:14px; min-height:1.2em;
+    outline:none; white-space:pre-wrap; word-break:break-word;
+    font-family:'JetBrains Mono', monospace; line-height:1.25;
+    background:rgba(179,157,219,.06);
+    border:1.5px dashed var(--accent);
+    padding:2px; box-sizing:border-box;
+    cursor:text;
+  }
+
   /* ---------- right layers panel ---------- */
   #layersPanel{
     width:210px; flex-shrink:0;
@@ -300,6 +322,7 @@
     display:flex; align-items:center; justify-content:center;
   }
   #layersActions button:hover{ color:var(--accent); border-color:var(--accent-dim); }
+  #allLayersRow{ padding:0 12px 10px 12px; margin-bottom:0; }
   #layerList{
     flex:1; overflow-y:auto; padding:0 8px 8px 8px;
     display:flex; flex-direction:column-reverse; gap:6px;
@@ -322,6 +345,21 @@
     margin-bottom:3px;
   }
   .layer-opacity{ width:100%; margin:0; }
+  .layer-clip{
+    flex-shrink:0; background:none; border:none; color:var(--text-dim);
+    font-size:13px; cursor:pointer; padding:2px 5px; border-radius:4px;
+    line-height:1;
+  }
+  .layer-clip:hover{ color:var(--accent); }
+  .layer-clip.active{ color:var(--accent); background:rgba(179,157,219,.15); }
+  .layer-clip:disabled{ opacity:.25; cursor:not-allowed; }
+  .layer-clip:disabled:hover{ color:var(--text-dim); }
+  .layer-export{
+    flex-shrink:0; background:none; border:none; color:var(--text-dim);
+    font-size:13px; cursor:pointer; padding:2px 5px; border-radius:4px;
+    line-height:1;
+  }
+  .layer-export:hover{ color:var(--accent); }
   .layer-del{
     flex-shrink:0; background:none; border:none; color:var(--text-dim);
     font-size:15px; cursor:pointer; padding:2px 4px; border-radius:4px;
@@ -466,6 +504,14 @@
     <button class="btn" id="btnNew">new</button>
     <button class="btn" id="btnUpload">upload</button>
     <button class="btn" id="btnResize">resize / scale</button>
+    <div class="dropdown" id="projectDropdown">
+      <button class="btn" id="btnProject">project ▾</button>
+      <div class="dropdown-menu" id="projectMenu">
+        <button id="btnSaveProject">save as .json</button>
+        <button id="btnLoadProject">load from .json…</button>
+      </div>
+    </div>
+    <input type="file" id="projectFileInput" accept="application/json,.json" style="display:none;">
     <div class="sep"></div>
     <button class="btn icon-only" id="btnUndo" title="undo (ctrl+z)">↶</button>
     <button class="btn icon-only" id="btnRedo" title="redo (ctrl+y)">↷</button>
@@ -535,6 +581,14 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 3"><rect x="4" y="4" width="16" height="16" rx="1"/></svg>
             select
           </button>
+          <button class="tool-btn" data-tool="text" title="text (t)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M12 6v14"/></svg>
+            text
+          </button>
+          <button class="tool-btn" data-tool="shape" title="shape (u)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="9" height="9"/><circle cx="16.5" cy="16.5" r="4.5"/></svg>
+            shape
+          </button>
         </div>
       </div>
 
@@ -543,8 +597,17 @@
         <div class="row">
           <input type="range" id="sizeSlider" min="0" max="100" value="0">
           <input type="number" id="sizeNumber" class="size-number" min="1" max="50" value="1">
+          <button class="btn icon-only" id="btnCustomSize" title="custom size (bypasses the slider limit)">…</button>
         </div>
         <div class="last-size-label" id="lastSizeLabel">last: —</div>
+      </div>
+
+      <div class="group" id="eraserGroup" style="display:none;">
+        <div class="group-label">eraser shape</div>
+        <div class="mode-toggle" id="eraserShapeToggle">
+          <button data-shape="circle">circle</button>
+          <button class="active" data-shape="square">square</button>
+        </div>
       </div>
 
       <div class="group" id="toleranceGroup" style="display:none;">
@@ -554,6 +617,12 @@
           <span class="val-badge" id="toleranceVal">20</span>
         </div>
         <div class="check-row"><input type="checkbox" id="contiguousCheck" checked><label for="contiguousCheck">contiguous only</label></div>
+        <label class="field-label">gap fill</label>
+        <div class="row">
+          <input type="range" id="gapFillSlider" min="0" max="5" value="1">
+          <span class="val-badge" id="gapFillVal">1</span>
+        </div>
+        <div class="hint-box">bridges thin anti-aliased seams (like along line art) that the fill would otherwise leave unfilled. 0 turns it off.</div>
       </div>
 
       <div class="group" id="doubleGroup" style="display:none;">
@@ -567,6 +636,35 @@
           <input type="range" id="outlineSlider" min="1" max="15" value="3">
           <span class="val-badge" id="outlineVal">3</span>
         </div>
+      </div>
+
+      <div class="group" id="shapeGroup" style="display:none;">
+        <div class="group-label">shape</div>
+        <div class="mode-toggle" id="shapeTypeToggle">
+          <button class="active" data-shape="rect">rect</button>
+          <button data-shape="ellipse">ellipse</button>
+          <button data-shape="line">line</button>
+        </div>
+        <div class="mode-toggle" id="shapeFillToggle">
+          <button class="active" data-fillmode="stroke">outline</button>
+          <button data-fillmode="fill">filled</button>
+        </div>
+        <label class="field-label" id="shapeStrokeLabel">stroke width</label>
+        <div class="row">
+          <input type="range" id="shapeStrokeSlider" min="1" max="30" value="2">
+          <span class="val-badge" id="shapeStrokeVal">2</span>
+        </div>
+        <div class="hint-box">drag to draw. hold <b>shift</b> to constrain to a square/circle or a straight 45° line.</div>
+      </div>
+
+      <div class="group" id="textGroup" style="display:none;">
+        <div class="group-label">text</div>
+        <label class="field-label">font size</label>
+        <div class="row">
+          <input type="range" id="textSizeSlider" min="6" max="200" value="32">
+          <span class="val-badge" id="textSizeVal">32</span>
+        </div>
+        <div class="hint-box">click the canvas and type right there. click away, press <b>esc</b>, or switch tools to drop it in.</div>
       </div>
 
       <div class="group" id="selectGroup" style="display:none;">
@@ -626,6 +724,7 @@
           <button id="btnLayerDown" title="move down">↓</button>
         </div>
       </div>
+      <div class="check-row" id="allLayersRow"><input type="checkbox" id="allLayersCheck"><label for="allLayersCheck">edit all layers at once</label></div>
       <div id="layerList"></div>
     </div>
   </div>
@@ -759,21 +858,24 @@
     <div class="adjust-preview-wrap">
       <canvas id="recolorPreview" width="280" height="180"></canvas>
     </div>
-    <label class="field-label">from</label>
-    <div class="row">
-      <input type="color" id="fromColorPicker" value="#ff0000">
-      <input type="text" class="hex" id="fromColorHex" value="#ff0000">
-      <button class="btn icon-only" id="fromEyedropper" title="pick color from canvas">✎</button>
+    <div class="check-row"><input type="checkbox" id="recolorFromTransparent"><label for="recolorFromTransparent">from: transparent pixels instead</label></div>
+    <div id="recolorFromColorSection">
+      <label class="field-label">from</label>
+      <div class="row">
+        <input type="color" id="fromColorPicker" value="#ff0000">
+        <input type="text" class="hex" id="fromColorHex" value="#ff0000">
+        <button class="btn icon-only" id="fromEyedropper" title="pick color from canvas">✎</button>
+      </div>
+      <label class="field-label">tolerance</label>
+      <div class="row">
+        <input type="range" id="recolorTolerance" min="0" max="100" value="20">
+        <span class="val-badge" id="recolorToleranceVal">20</span>
+      </div>
     </div>
     <label class="field-label">to</label>
     <div class="row">
       <input type="color" id="toColorPicker" value="#00ff00">
       <input type="text" class="hex" id="toColorHex" value="#00ff00">
-    </div>
-    <label class="field-label">tolerance</label>
-    <div class="row">
-      <input type="range" id="recolorTolerance" min="0" max="100" value="20">
-      <span class="val-badge" id="recolorToleranceVal">20</span>
     </div>
     <div class="modal-actions">
       <button class="btn" data-close="recolorModalBackdrop">cancel</button>
@@ -795,17 +897,21 @@
       <div>fill bucket</div><div class="kb-key">F</div>
       <div>eyedropper</div><div class="kb-key">I</div>
       <div>select</div><div class="kb-key">S</div>
+      <div>text</div><div class="kb-key">T</div>
+      <div>shape</div><div class="kb-key">U</div>
       <div>decrease / increase brush size</div><div class="kb-key">[&nbsp;&nbsp;]</div>
 
       <div class="kb-section-label">selection</div>
       <div>deselect (commit to layer)</div><div class="kb-key">Esc</div>
-      <div>discard floating selection</div><div class="kb-key">Delete</div>
+      <div>delete selected pixels / discard floating selection</div><div class="kb-key">Delete</div>
       <div>lock aspect ratio while resizing</div><div class="kb-key">Shift + drag handle</div>
 
       <div class="kb-section-label">history &amp; file</div>
       <div>undo</div><div class="kb-key">Ctrl+Z</div>
       <div>redo</div><div class="kb-key">Ctrl+Y / Ctrl+Shift+Z</div>
+      <div>repeat last filter/adjustment</div><div class="kb-key">Ctrl+F</div>
       <div>download PNG</div><div class="kb-key">Ctrl+S</div>
+      <div>download as… (pick name &amp; type)</div><div class="kb-key">Shift + download</div>
 
       <div class="kb-section-label">canvas navigation</div>
       <div>zoom in / out</div><div class="kb-key">Scroll wheel</div>
@@ -816,6 +922,25 @@
     </div>
   </div>
 </div>
+
+<!-- DOWNLOAD AS MODAL -->
+<div class="modal-backdrop" id="downloadModalBackdrop">
+  <div class="modal">
+    <h3>download as</h3>
+    <div class="field-inline"><label>filename</label><input type="text" id="downloadFilename" value="edit"></div>
+    <label class="field-label">file type</label>
+    <div class="mode-toggle">
+      <button class="active" data-filetype="png">PNG</button>
+      <button data-filetype="jpeg">JPEG</button>
+      <button data-filetype="webp">WebP</button>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" data-close="downloadModalBackdrop">cancel</button>
+      <button class="btn active" id="confirmDownload">download</button>
+    </div>
+  </div>
+</div>
+
 
 <script>
 (() => {
@@ -835,14 +960,22 @@
   let zoom = 8;
   let panX = 0, panY = 0;
   let tool = 'brush';
+  let editAllLayers = false; // when false (default), every operation only touches the active layer
+  let lastOperation = null; // repeatable closure for the most recent filter/adjustment (ctrl+f)
   let brushSize = 1;
+  let eraserShape = 'square'; // 'square' | 'circle'
   let tolerance = 20;
   let contiguousFill = true;
+  let fillGapSize = 1; // dilates the filled region by this many px to bridge thin anti-aliased seams
   let currentColor = { r: 179, g: 157, b: 219, a: 255 };
   let secondaryColor = { r: 0, g: 0, b: 0, a: 255 };
   let outlineExtra = 3; // how many px bigger the back (secondary) layer is, on each side
   let doubleBackCanvas = null, doubleBackCtx = null;
   let doubleFrontCanvas = null, doubleFrontCtx = null;
+  let shapeType = 'rect';       // 'rect' | 'ellipse' | 'line'
+  let shapeFillMode = 'stroke'; // 'stroke' | 'fill'
+  let shapeStrokeWidth = 2;
+  let shapeDragStart = null;    // {x,y} in image-space
   let showGrid = false;
   let isDrawing = false;
   let lastPixel = null;
@@ -863,7 +996,7 @@
     c.width = w; c.height = h;
     const cx = c.getContext('2d', { willReadFrequently: true });
     if (fillMode === 'white') { cx.fillStyle = '#ffffff'; cx.fillRect(0, 0, w, h); }
-    return { id: 'l' + (layerIdCounter++), name, canvas: c, ctx: cx, visible: true, opacity: 1 };
+    return { id: 'l' + (layerIdCounter++), name, canvas: c, ctx: cx, visible: true, opacity: 1, clipped: false };
   }
 
   function setActiveLayer(i) {
@@ -878,13 +1011,40 @@
     document.getElementById('btnLayerDown').disabled = activeLayerIndex <= 0;
   }
 
+  // runs fn() once per targeted layer, with `ctx` pointing at that layer while it runs.
+  // by default (editAllLayers = false) this only touches the active layer, matching every
+  // tool's normal behavior; when the toggle is on, the same operation is repeated identically
+  // on every layer in the document.
+  function forEachTargetLayer(fn) {
+    if (!editAllLayers) { fn(); return; }
+    const savedCtx = ctx;
+    layers.forEach(l => { ctx = l.ctx; fn(); });
+    ctx = savedCtx;
+  }
+
+  const clipMaskCanvas = document.createElement('canvas');
+
   function composite() {
     compCtx.clearRect(0, 0, imgW, imgH);
-    layers.forEach(l => {
-      if (!l.visible) return;
+    for (let i = 0; i < layers.length; i++) {
+      const l = layers[i];
+      if (!l.visible) continue;
       compCtx.globalAlpha = l.opacity;
-      compCtx.drawImage(l.canvas, 0, 0);
-    });
+      if (l.clipped && i > 0) {
+        // render this layer masked by whatever alpha exists on the layer directly below it —
+        // anything drawn outside that layer's shape simply never shows up
+        clipMaskCanvas.width = imgW; clipMaskCanvas.height = imgH;
+        const mctx = clipMaskCanvas.getContext('2d');
+        mctx.clearRect(0, 0, imgW, imgH);
+        mctx.drawImage(l.canvas, 0, 0);
+        mctx.globalCompositeOperation = 'destination-in';
+        mctx.drawImage(layers[i - 1].canvas, 0, 0);
+        mctx.globalCompositeOperation = 'source-over';
+        compCtx.drawImage(clipMaskCanvas, 0, 0);
+      } else {
+        compCtx.drawImage(l.canvas, 0, 0);
+      }
+    }
     compCtx.globalAlpha = 1;
     renderThumbnails();
   }
@@ -921,6 +1081,8 @@
           <div class="layer-name">${escapeHtml(l.name)}</div>
           <input type="range" class="layer-opacity" min="0" max="100" value="${Math.round(l.opacity * 100)}">
         </div>
+        <button class="layer-clip${l.clipped ? ' active' : ''}" title="clip to layer below" ${i === 0 ? 'disabled' : ''}>⧉</button>
+        <button class="layer-export" title="export this layer as PNG">↓</button>
         <button class="layer-del" title="delete layer">×</button>
       `;
       panel.appendChild(row);
@@ -934,6 +1096,22 @@
       row.querySelector('.layer-opacity').addEventListener('input', e => {
         l.opacity = parseInt(e.target.value, 10) / 100;
         composite();
+        if (isFloating && i === activeLayerIndex) redrawOverlay();
+      });
+      row.querySelector('.layer-clip').addEventListener('click', e => {
+        e.stopPropagation();
+        if (i === 0) return;
+        l.clipped = !l.clipped;
+        composite();
+        renderLayerList();
+      });
+      row.querySelector('.layer-export').addEventListener('click', e => {
+        e.stopPropagation();
+        const safeName = (l.name || 'layer').trim().replace(/[^a-z0-9_\- ]/gi, '_') || 'layer';
+        const link = document.createElement('a');
+        link.download = `${safeName}.png`;
+        link.href = l.canvas.toDataURL('image/png');
+        link.click();
       });
       row.querySelector('.layer-del').addEventListener('click', e => {
         e.stopPropagation();
@@ -973,7 +1151,7 @@
     c.width = imgW; c.height = imgH;
     const cx = c.getContext('2d', { willReadFrequently: true });
     cx.drawImage(src.canvas, 0, 0);
-    const nl = { id: 'l' + (layerIdCounter++), name: src.name + ' copy', canvas: c, ctx: cx, visible: true, opacity: src.opacity };
+    const nl = { id: 'l' + (layerIdCounter++), name: src.name + ' copy', canvas: c, ctx: cx, visible: true, opacity: src.opacity, clipped: src.clipped };
     layers.splice(activeLayerIndex + 1, 0, nl);
     activeLayerIndex += 1;
     ctx = nl.ctx;
@@ -1048,6 +1226,11 @@
     buildGrid();
     updatePanTransform();
     updateSelectionBoxStyle();
+    if (activeTextEditor) {
+      activeTextEditor.style.left = (parseFloat(activeTextEditor.dataset.startX) * zoom) + 'px';
+      activeTextEditor.style.top = (parseFloat(activeTextEditor.dataset.startY) * zoom) + 'px';
+      activeTextEditor.style.fontSize = (parseFloat(activeTextEditor.dataset.fontSize) * zoom) + 'px';
+    }
   }
 
   function updatePanTransform() {
@@ -1081,7 +1264,7 @@
     return {
       w: imgW, h: imgH, activeLayerIndex,
       layers: layers.map(l => ({
-        id: l.id, name: l.name, visible: l.visible, opacity: l.opacity,
+        id: l.id, name: l.name, visible: l.visible, opacity: l.opacity, clipped: l.clipped,
         data: l.ctx.getImageData(0, 0, imgW, imgH)
       }))
     };
@@ -1094,7 +1277,7 @@
       c.width = imgW; c.height = imgH;
       const cx = c.getContext('2d', { willReadFrequently: true });
       cx.putImageData(ld.data, 0, 0);
-      return { id: ld.id, name: ld.name, visible: ld.visible, opacity: ld.opacity, canvas: c, ctx: cx };
+      return { id: ld.id, name: ld.name, visible: ld.visible, opacity: ld.opacity, clipped: !!ld.clipped, canvas: c, ctx: cx };
     });
     activeLayerIndex = Math.min(state.activeLayerIndex, layers.length - 1);
     ctx = layers[activeLayerIndex].ctx;
@@ -1177,8 +1360,10 @@
   // ---------------- coordinate mapping ----------------
   function getPixelCoords(e) {
     const rect = canvas.getBoundingClientRect();
-    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    let clientX, clientY;
+    if (e && e.touches && e.touches.length) { clientX = e.touches[0].clientX; clientY = e.touches[0].clientY; }
+    else if (e && e.changedTouches && e.changedTouches.length) { clientX = e.changedTouches[0].clientX; clientY = e.changedTouches[0].clientY; }
+    else { clientX = e ? e.clientX : 0; clientY = e ? e.clientY : 0; }
     const x = Math.floor((clientX - rect.left) / zoom);
     const y = Math.floor((clientY - rect.top) / zoom);
     return { x, y };
@@ -1214,10 +1399,12 @@
     }
   }
 
-  // 'brush' = traditional round/soft-edge brush (default). 'pixelbrush' and 'eraser' stay
-  // hard-edged squares for crisp pixel-art work.
+  // 'brush' = traditional round/soft-edge brush (default). 'pixelbrush' stays hard-edged
+  // square for crisp pixel-art work. 'eraser' shape is user-configurable.
   function getStampFn() {
-    return tool === 'brush' ? stampRoundAt : stampSquareAt;
+    if (tool === 'brush') return stampRoundAt;
+    if (tool === 'eraser') return eraserShape === 'circle' ? stampRoundAt : stampSquareAt;
+    return stampSquareAt;
   }
   function stampAt(x, y, erase) {
     getStampFn()(x, y, erase);
@@ -1286,12 +1473,75 @@
   }
   function finishDoubleStroke() {
     if (!doubleBackCanvas) return;
-    ctx.drawImage(doubleBackCanvas, 0, 0);
-    ctx.drawImage(doubleFrontCanvas, 0, 0);
+    forEachTargetLayer(() => {
+      ctx.drawImage(doubleBackCanvas, 0, 0);
+      ctx.drawImage(doubleFrontCanvas, 0, 0);
+    });
     composite();
     overlayCtx.clearRect(0, 0, imgW, imgH);
     doubleBackCanvas = null; doubleBackCtx = null;
     doubleFrontCanvas = null; doubleFrontCtx = null;
+  }
+
+  // ---- shape tool ----
+  function constrainShapeBounds(x0, y0, x1, y1, shiftKey) {
+    if (!shiftKey) return { x0, y0, x1, y1 };
+    let dx = x1 - x0, dy = y1 - y0;
+    if (shapeType === 'line') {
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+      dx = Math.cos(angle) * dist; dy = Math.sin(angle) * dist;
+    } else {
+      const s = Math.max(Math.abs(dx), Math.abs(dy));
+      dx = (dx < 0 ? -1 : 1) * s; dy = (dy < 0 ? -1 : 1) * s;
+    }
+    return { x0, y0, x1: x0 + dx, y1: y0 + dy };
+  }
+
+  function drawShapeOn(targetCtx, x0, y0, x1, y1) {
+    targetCtx.save();
+    targetCtx.lineWidth = shapeStrokeWidth;
+    targetCtx.lineJoin = 'miter';
+    targetCtx.lineCap = 'round';
+    targetCtx.strokeStyle = `rgba(${currentColor.r},${currentColor.g},${currentColor.b},${currentColor.a / 255})`;
+    targetCtx.fillStyle = `rgba(${currentColor.r},${currentColor.g},${currentColor.b},${currentColor.a / 255})`;
+    if (shapeType === 'rect') {
+      const rx = Math.min(x0, x1), ry = Math.min(y0, y1);
+      const rw = Math.abs(x1 - x0), rh = Math.abs(y1 - y0);
+      if (shapeFillMode === 'fill') targetCtx.fillRect(rx, ry, rw, rh);
+      else {
+        const inset = shapeStrokeWidth / 2;
+        targetCtx.strokeRect(rx + inset, ry + inset, Math.max(0, rw - shapeStrokeWidth), Math.max(0, rh - shapeStrokeWidth));
+      }
+    } else if (shapeType === 'ellipse') {
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      const rx = Math.abs(x1 - x0) / 2, ry = Math.abs(y1 - y0) / 2;
+      targetCtx.beginPath();
+      targetCtx.ellipse(cx, cy, Math.max(0.01, rx), Math.max(0.01, ry), 0, 0, Math.PI * 2);
+      if (shapeFillMode === 'fill') targetCtx.fill(); else targetCtx.stroke();
+    } else if (shapeType === 'line') {
+      targetCtx.beginPath();
+      targetCtx.moveTo(x0, y0);
+      targetCtx.lineTo(x1, y1);
+      targetCtx.stroke();
+    }
+    targetCtx.restore();
+  }
+
+  function renderShapePreview(x1, y1, shiftKey) {
+    if (!shapeDragStart) return;
+    const b = constrainShapeBounds(shapeDragStart.x, shapeDragStart.y, x1, y1, shiftKey);
+    overlayCtx.clearRect(0, 0, imgW, imgH);
+    drawShapeOn(overlayCtx, b.x0, b.y0, b.x1, b.y1);
+  }
+
+  function finishShape(x1, y1, shiftKey) {
+    if (!shapeDragStart) return;
+    const b = constrainShapeBounds(shapeDragStart.x, shapeDragStart.y, x1, y1, shiftKey);
+    forEachTargetLayer(() => drawShapeOn(ctx, b.x0, b.y0, b.x1, b.y1));
+    composite();
+    overlayCtx.clearRect(0, 0, imgW, imgH);
+    shapeDragStart = null;
   }
 
   function colorDistance(r1, g1, b1, a1, r2, g2, b2, a2) {
@@ -1307,6 +1557,7 @@
     const targetR = data[si], targetG = data[si + 1], targetB = data[si + 2], targetA = data[si + 3];
     const fillR = currentColor.r, fillG = currentColor.g, fillB = currentColor.b, fillA = currentColor.a;
     const tol = tolerance;
+    const filled = new Uint8Array(imgW * imgH); // tracks which pixels this operation actually filled
 
     if (contiguousFill) {
       const stack = [[startX, startY]];
@@ -1316,6 +1567,7 @@
         const [x, y] = stack.pop();
         const i = idx(x, y);
         data[i] = fillR; data[i + 1] = fillG; data[i + 2] = fillB; data[i + 3] = fillA;
+        filled[y * imgW + x] = 1;
         const neighbors = [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]];
         for (const [nx, ny] of neighbors) {
           if (nx < 0 || ny < 0 || nx >= imgW || ny >= imgH) continue;
@@ -1331,10 +1583,35 @@
         for (let x = 0; x < imgW; x++) {
           const i = idx(x, y);
           const dist = colorDistance(data[i], data[i + 1], data[i + 2], data[i + 3], targetR, targetG, targetB, targetA);
-          if (dist <= tol) { data[i] = fillR; data[i + 1] = fillG; data[i + 2] = fillB; data[i + 3] = fillA; }
+          if (dist <= tol) { data[i] = fillR; data[i + 1] = fillG; data[i + 2] = fillB; data[i + 3] = fillA; filled[y * imgW + x] = 1; }
         }
       }
     }
+
+    // gap fill: dilate the filled region outward a few px to close thin anti-aliased seams
+    // (common along scanned/vector line art) that the tolerance match alone leaves unfilled.
+    if (fillGapSize > 0) {
+      let current = filled;
+      for (let iter = 0; iter < fillGapSize; iter++) {
+        const next = new Uint8Array(current);
+        for (let y = 0; y < imgH; y++) {
+          for (let x = 0; x < imgW; x++) {
+            if (!current[y * imgW + x]) continue;
+            const neighbors = [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]];
+            for (const [nx, ny] of neighbors) {
+              if (nx < 0 || ny < 0 || nx >= imgW || ny >= imgH) continue;
+              const nIndex = ny * imgW + nx;
+              if (next[nIndex]) continue;
+              next[nIndex] = 1;
+              const ni = idx(nx, ny);
+              data[ni] = fillR; data[ni + 1] = fillG; data[ni + 2] = fillB; data[ni + 3] = fillA;
+            }
+          }
+        }
+        current = next;
+      }
+    }
+
     ctx.putImageData(imgData, 0, 0);
   }
 
@@ -1360,7 +1637,15 @@
     overlayCtx.clearRect(0, 0, imgW, imgH);
     if (selection && isFloating && floatingCanvas) {
       overlayCtx.imageSmoothingEnabled = false;
+      const activeLayer = layers[activeLayerIndex];
+      overlayCtx.globalAlpha = activeLayer ? activeLayer.opacity : 1;
       overlayCtx.drawImage(floatingCanvas, 0, 0, floatingCanvas.width, floatingCanvas.height, selection.x, selection.y, selection.w, selection.h);
+      overlayCtx.globalAlpha = 1;
+      if (activeLayer && activeLayer.clipped && activeLayerIndex > 0) {
+        overlayCtx.globalCompositeOperation = 'destination-in';
+        overlayCtx.drawImage(layers[activeLayerIndex - 1].canvas, 0, 0);
+        overlayCtx.globalCompositeOperation = 'source-over';
+      }
     }
   }
 
@@ -1537,9 +1822,14 @@
 
     if (tool === 'select') {
       if (selection) commitSelection(false);
-      if (!inBounds(x, y)) return;
       e.preventDefault();
       beginDefine(x, y);
+      return;
+    }
+
+    if (tool === 'text') {
+      e.preventDefault();
+      startInlineTextEdit(x, y);
       return;
     }
 
@@ -1552,10 +1842,11 @@
     isDrawing = true;
     lastPixel = { x, y };
 
-    if (tool === 'brush' || tool === 'pixelbrush') { stampAt(x, y, false); composite(); }
-    else if (tool === 'eraser') { stampAt(x, y, true); composite(); }
+    if (tool === 'brush' || tool === 'pixelbrush') { forEachTargetLayer(() => stampAt(x, y, false)); composite(); }
+    else if (tool === 'eraser') { forEachTargetLayer(() => stampAt(x, y, true)); composite(); }
     else if (tool === 'double') { beginDoubleStroke(x, y); }
-    else if (tool === 'fill') { floodFill(x, y); composite(); isDrawing = false; }
+    else if (tool === 'shape') { shapeDragStart = { x, y }; renderShapePreview(x, y, e.shiftKey); }
+    else if (tool === 'fill') { forEachTargetLayer(() => floodFill(x, y)); composite(); isDrawing = false; }
   }
 
   function onPointerMove(e) {
@@ -1566,6 +1857,13 @@
     if (selDragMode === 'move') { updateMove(e.clientX, e.clientY); return; }
     if (selDragMode === 'resize') { updateResize(e.clientX, e.clientY, e.shiftKey); return; }
 
+    if (tool === 'shape' && isDrawing && shapeDragStart) {
+      const cx = Math.max(0, Math.min(imgW, x));
+      const cy = Math.max(0, Math.min(imgH, y));
+      renderShapePreview(cx, cy, e.shiftKey);
+      return;
+    }
+
     if (!isDrawing) return;
     if (tool !== 'brush' && tool !== 'pixelbrush' && tool !== 'eraser' && tool !== 'double') return;
     const cx = Math.max(0, Math.min(imgW - 1, x));
@@ -1573,25 +1871,33 @@
     if (tool === 'double') {
       if (lastPixel) continueDoubleStroke(lastPixel.x, lastPixel.y, cx, cy);
     } else {
-      if (lastPixel) lineBetween(lastPixel.x, lastPixel.y, cx, cy, tool === 'eraser');
-      else stampAt(cx, cy, tool === 'eraser');
+      forEachTargetLayer(() => {
+        if (lastPixel) lineBetween(lastPixel.x, lastPixel.y, cx, cy, tool === 'eraser');
+        else stampAt(cx, cy, tool === 'eraser');
+      });
       composite();
     }
     lastPixel = { x: cx, y: cy };
   }
 
-  function onPointerUp() {
+  function onPointerUp(e) {
     if (selDragMode === 'define') { finalizeDefine(); selDragMode = null; return; }
     if (selDragMode === 'move' || selDragMode === 'resize') { selDragMode = null; selResizeHandle = null; return; }
     if (tool === 'double' && isDrawing) finishDoubleStroke();
+    if (tool === 'shape' && isDrawing && shapeDragStart) {
+      const { x, y } = getPixelCoords(e);
+      const cx = Math.max(0, Math.min(imgW, x));
+      const cy = Math.max(0, Math.min(imgH, y));
+      finishShape(cx, cy, e ? e.shiftKey : false);
+    }
     isDrawing = false;
     lastPixel = null;
   }
 
-  canvas.addEventListener('mousedown', onPointerDown);
+  canvasWrap.addEventListener('mousedown', onPointerDown);
   window.addEventListener('mousemove', onPointerMove);
   window.addEventListener('mouseup', onPointerUp);
-  canvas.addEventListener('touchstart', onPointerDown, { passive: false });
+  canvasWrap.addEventListener('touchstart', onPointerDown, { passive: false });
   window.addEventListener('touchmove', onPointerMove, { passive: false });
   window.addEventListener('touchend', onPointerUp);
   canvas.addEventListener('contextmenu', e => e.preventDefault());
@@ -1603,10 +1909,14 @@
     document.getElementById('sizeGroup').style.display = (tool === 'brush' || tool === 'pixelbrush' || tool === 'eraser' || tool === 'double') ? 'block' : 'none';
     document.getElementById('toleranceGroup').style.display = (tool === 'fill') ? 'block' : 'none';
     document.getElementById('doubleGroup').style.display = (tool === 'double') ? 'block' : 'none';
+    document.getElementById('shapeGroup').style.display = (tool === 'shape') ? 'block' : 'none';
+    document.getElementById('textGroup').style.display = (tool === 'text') ? 'block' : 'none';
+    document.getElementById('eraserGroup').style.display = (tool === 'eraser') ? 'block' : 'none';
     canvas.style.cursor = tool === 'eyedropper' ? 'copy' : 'crosshair';
   }
   document.querySelectorAll('.tool-btn').forEach(btn => {
     btn.addEventListener('click', () => {
+      if (activeTextEditor) finishInlineTextEdit(false);
       if (btn.dataset.tool !== 'select' && selection) commitSelection(false);
       selectToolUI(btn.dataset.tool);
     });
@@ -1638,7 +1948,7 @@
   }
   function sliderPosFromSize(size) {
     const t = Math.sqrt((size - BRUSH_MIN) / (BRUSH_MAX - BRUSH_MIN));
-    return Math.round(t * 100);
+    return Math.min(100, Math.round(t * 100));
   }
   function setBrushSize(v) {
     v = Math.max(BRUSH_MIN, Math.min(BRUSH_MAX, v));
@@ -1651,6 +1961,19 @@
       document.getElementById('lastSizeLabel').textContent = 'last: ' + lastBrushSize;
     }
 
+    brushSize = v;
+    clearTimeout(stableSizeTimer);
+    stableSizeTimer = setTimeout(() => { stableBrushSize = brushSize; }, STABLE_SIZE_DELAY);
+  }
+  // bypasses the normal 1-50 clamp for the "custom size" button — still guarded by a sane
+  // ceiling so an accidental huge number doesn't tank performance
+  function setBrushSizeUnlimited(v) {
+    v = Math.max(1, Math.min(4000, Math.round(v)));
+    if (v === brushSize) return;
+    if (stableBrushSize !== v) {
+      lastBrushSize = stableBrushSize;
+      document.getElementById('lastSizeLabel').textContent = 'last: ' + lastBrushSize;
+    }
     brushSize = v;
     clearTimeout(stableSizeTimer);
     stableSizeTimer = setTimeout(() => { stableBrushSize = brushSize; }, STABLE_SIZE_DELAY);
@@ -1674,12 +1997,34 @@
     v = Math.max(BRUSH_MIN, Math.min(BRUSH_MAX, v));
     e.target.value = v;
   });
+  document.getElementById('btnCustomSize').addEventListener('click', () => {
+    const input = prompt('Custom brush size in px (no upper limit from the slider):', brushSize);
+    if (input === null) return;
+    const v = parseFloat(input);
+    if (isNaN(v) || v <= 0) return;
+    setBrushSizeUnlimited(v);
+    document.getElementById('sizeNumber').value = Math.round(brushSize);
+    const slider = document.getElementById('sizeSlider');
+    slider.value = sliderPosFromSize(Math.min(brushSize, BRUSH_MAX));
+    updateRangeFill(slider);
+  });
+
+  document.querySelectorAll('#eraserShapeToggle button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      eraserShape = btn.dataset.shape;
+      document.querySelectorAll('#eraserShapeToggle button').forEach(b => b.classList.toggle('active', b === btn));
+    });
+  });
 
   document.getElementById('toleranceSlider').addEventListener('input', e => {
     tolerance = parseInt(e.target.value, 10);
     document.getElementById('toleranceVal').textContent = tolerance;
   });
   document.getElementById('contiguousCheck').addEventListener('change', e => { contiguousFill = e.target.checked; });
+  document.getElementById('gapFillSlider').addEventListener('input', e => {
+    fillGapSize = parseInt(e.target.value, 10);
+    document.getElementById('gapFillVal').textContent = fillGapSize;
+  });
 
   document.getElementById('colorPicker').addEventListener('input', e => setColor(e.target.value));
   document.getElementById('hexInput').addEventListener('change', e => {
@@ -1699,7 +2044,27 @@
     document.getElementById('outlineVal').textContent = outlineExtra;
   });
 
+  document.querySelectorAll('#shapeTypeToggle button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      shapeType = btn.dataset.shape;
+      document.querySelectorAll('#shapeTypeToggle button').forEach(b => b.classList.toggle('active', b === btn));
+      document.getElementById('shapeStrokeLabel').textContent = shapeType === 'line' ? 'line width' : 'stroke width';
+      document.getElementById('shapeFillToggle').style.display = shapeType === 'line' ? 'none' : 'flex';
+    });
+  });
+  document.querySelectorAll('#shapeFillToggle button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      shapeFillMode = btn.dataset.fillmode;
+      document.querySelectorAll('#shapeFillToggle button').forEach(b => b.classList.toggle('active', b === btn));
+    });
+  });
+  document.getElementById('shapeStrokeSlider').addEventListener('input', e => {
+    shapeStrokeWidth = parseInt(e.target.value, 10);
+    document.getElementById('shapeStrokeVal').textContent = shapeStrokeWidth;
+  });
+
   document.getElementById('gridCheck').addEventListener('change', e => { showGrid = e.target.checked; buildGrid(); });
+  document.getElementById('allLayersCheck').addEventListener('change', e => { editAllLayers = e.target.checked; });
 
   document.getElementById('btnDeselect').addEventListener('click', () => commitSelection(false));
   document.getElementById('btnKeybinds').addEventListener('click', () => {
@@ -1708,8 +2073,14 @@
 
   // ---------------- keyboard shortcuts ----------------
   window.addEventListener('keydown', e => {
-    // undo/redo are global — they fire no matter what's focused (inputs, sliders, modals)
-    // and take priority over any native browser undo behavior.
+    // textareas / contenteditable (the text tool's in-place editor, the text-content box)
+    // are genuine text composition — no shortcuts should touch them, including undo/redo,
+    // so native typing/undo behaves exactly as expected while writing.
+    const inTextEntry = e.target.tagName === 'TEXTAREA' || e.target.isContentEditable;
+    if (inTextEntry) return;
+
+    // undo/redo are otherwise global — they fire no matter what's focused (sliders, number
+    // fields, modals) and take priority over any native browser undo behavior.
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
       e.preventDefault(); e.stopPropagation();
       if (e.shiftKey) redo(); else undo();
@@ -1720,13 +2091,29 @@
       redo();
       return;
     }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      e.preventDefault(); e.stopPropagation();
+      if (lastOperation) lastOperation();
+      return;
+    }
 
     if (e.target.tagName === 'INPUT') return;
 
     if (e.key === 'Escape') { if (selection) { e.preventDefault(); commitSelection(false); } return; }
-    if ((e.key === 'Delete' || e.key === 'Backspace') && selection) { e.preventDefault(); commitSelection(true); return; }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); downloadPNG(); return; }
-    const map = { b: 'brush', p: 'pixelbrush', d: 'double', e: 'eraser', f: 'fill', i: 'eyedropper', s: 'select' };
+    if ((e.key === 'Delete' || e.key === 'Backspace') && selection) {
+      e.preventDefault();
+      if (!isFloating) {
+        // content was never lifted (a plain marquee sitting over untouched pixels) —
+        // actually erase the region instead of just cancelling the selection box
+        pushHistory();
+        forEachTargetLayer(() => ctx.clearRect(Math.round(selection.x), Math.round(selection.y), Math.round(selection.w), Math.round(selection.h)));
+        composite();
+      }
+      commitSelection(true);
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (e.shiftKey) openDownloadModal(); else downloadPNG(); return; }
+    const map = { b: 'brush', p: 'pixelbrush', d: 'double', e: 'eraser', f: 'fill', i: 'eyedropper', s: 'select', t: 'text', u: 'shape' };
     if (map[e.key.toLowerCase()]) document.querySelector(`.tool-btn[data-tool="${map[e.key.toLowerCase()]}"]`).click();
     if (e.key === '[') { setBrushSize(brushSize - 1); syncSizeUI(); }
     if (e.key === ']') { setBrushSize(brushSize + 1); syncSizeUI(); }
@@ -1861,10 +2248,13 @@
   function applyHueRotate(deg) {
     commitSelection(false);
     pushHistory();
-    const imgData = ctx.getImageData(0, 0, imgW, imgH);
-    hueRotateImageData(imgData, deg);
-    ctx.putImageData(imgData, 0, 0);
+    forEachTargetLayer(() => {
+      const imgData = ctx.getImageData(0, 0, imgW, imgH);
+      hueRotateImageData(imgData, deg);
+      ctx.putImageData(imgData, 0, 0);
+    });
     composite();
+    lastOperation = () => applyHueRotate(deg);
   }
   function renderHuePreview(deg) {
     const pv = document.getElementById('adjustPreview');
@@ -1884,63 +2274,79 @@
     pctx.drawImage(tmp, (w - dw) / 2, (h - dh) / 2, dw, dh);
   }
 
-  // applies a CSS filter string to the active layer only
+  // applies a CSS filter string, scoped to the active layer unless "all layers" is on
   function applyLayerFilter(filterCss) {
     commitSelection(false);
     pushHistory();
-    const tmp = document.createElement('canvas');
-    tmp.width = imgW; tmp.height = imgH;
-    tmp.getContext('2d').drawImage(ctx.canvas, 0, 0);
-    ctx.clearRect(0, 0, imgW, imgH);
-    ctx.filter = filterCss;
-    ctx.drawImage(tmp, 0, 0);
-    ctx.filter = 'none';
+    forEachTargetLayer(() => {
+      const tmp = document.createElement('canvas');
+      tmp.width = imgW; tmp.height = imgH;
+      tmp.getContext('2d').drawImage(ctx.canvas, 0, 0);
+      ctx.clearRect(0, 0, imgW, imgH);
+      ctx.filter = filterCss;
+      ctx.drawImage(tmp, 0, 0);
+      ctx.filter = 'none';
+    });
     composite();
+    lastOperation = () => applyLayerFilter(filterCss);
   }
 
   function applyThreshold(cutoff) {
     commitSelection(false);
     pushHistory();
-    const imgData = ctx.getImageData(0, 0, imgW, imgH);
-    const d = imgData.data;
-    for (let i = 0; i < d.length; i += 4) {
-      const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-      const v = lum >= cutoff ? 255 : 0;
-      d[i] = v; d[i + 1] = v; d[i + 2] = v;
-    }
-    ctx.putImageData(imgData, 0, 0);
+    forEachTargetLayer(() => {
+      const imgData = ctx.getImageData(0, 0, imgW, imgH);
+      const d = imgData.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        const v = lum >= cutoff ? 255 : 0;
+        d[i] = v; d[i + 1] = v; d[i + 2] = v;
+      }
+      ctx.putImageData(imgData, 0, 0);
+    });
     composite();
+    lastOperation = () => applyThreshold(cutoff);
   }
 
   function applyColorKey(hex, tol) {
     commitSelection(false);
     pushHistory();
     const rgb = hexToRgb(hex);
-    const imgData = ctx.getImageData(0, 0, imgW, imgH);
-    const d = imgData.data;
-    for (let i = 0; i < d.length; i += 4) {
-      if (d[i + 3] === 0) continue;
-      if (rgbDistance(d[i], d[i + 1], d[i + 2], rgb.r, rgb.g, rgb.b) <= tol) d[i + 3] = 0;
-    }
-    ctx.putImageData(imgData, 0, 0);
+    forEachTargetLayer(() => {
+      const imgData = ctx.getImageData(0, 0, imgW, imgH);
+      const d = imgData.data;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] === 0) continue;
+        if (rgbDistance(d[i], d[i + 1], d[i + 2], rgb.r, rgb.g, rgb.b) <= tol) d[i + 3] = 0;
+      }
+      ctx.putImageData(imgData, 0, 0);
+    });
     composite();
+    lastOperation = () => applyColorKey(hex, tol);
   }
 
-  function applyRecolor(fromHex, toHex, tol) {
+  function applyRecolor(fromHex, toHex, tol, fromTransparent) {
     commitSelection(false);
     pushHistory();
     const src = hexToRgb(fromHex);
     const dst = hexToRgb(toHex);
-    const imgData = ctx.getImageData(0, 0, imgW, imgH);
-    const d = imgData.data;
-    for (let i = 0; i < d.length; i += 4) {
-      if (d[i + 3] === 0) continue;
-      if (rgbDistance(d[i], d[i + 1], d[i + 2], src.r, src.g, src.b) <= tol) {
-        d[i] = dst.r; d[i + 1] = dst.g; d[i + 2] = dst.b;
+    forEachTargetLayer(() => {
+      const imgData = ctx.getImageData(0, 0, imgW, imgH);
+      const d = imgData.data;
+      for (let i = 0; i < d.length; i += 4) {
+        if (fromTransparent) {
+          if (d[i + 3] === 0) { d[i] = dst.r; d[i + 1] = dst.g; d[i + 2] = dst.b; d[i + 3] = 255; }
+        } else {
+          if (d[i + 3] === 0) continue;
+          if (rgbDistance(d[i], d[i + 1], d[i + 2], src.r, src.g, src.b) <= tol) {
+            d[i] = dst.r; d[i + 1] = dst.g; d[i + 2] = dst.b;
+          }
+        }
       }
-    }
-    ctx.putImageData(imgData, 0, 0);
+      ctx.putImageData(imgData, 0, 0);
+    });
     composite();
+    lastOperation = () => applyRecolor(fromHex, toHex, tol, fromTransparent);
   }
 
   // ---- filters dropdown ----
@@ -2085,6 +2491,7 @@
     const fromHex = document.getElementById('fromColorHex').value;
     const toHex = document.getElementById('toColorHex').value;
     const tol = parseInt(document.getElementById('recolorTolerance').value, 10);
+    const fromTransparent = document.getElementById('recolorFromTransparent').checked;
     const pv = document.getElementById('recolorPreview');
     const pctx = pv.getContext('2d');
     const w = pv.width, h = pv.height;
@@ -2097,8 +2504,12 @@
     const imgData = tctx.getImageData(0, 0, imgW, imgH);
     const d = imgData.data;
     for (let i = 0; i < d.length; i += 4) {
-      if (d[i + 3] === 0) continue;
-      if (rgbDistance(d[i], d[i + 1], d[i + 2], src.r, src.g, src.b) <= tol) { d[i] = dst.r; d[i + 1] = dst.g; d[i + 2] = dst.b; }
+      if (fromTransparent) {
+        if (d[i + 3] === 0) { d[i] = dst.r; d[i + 1] = dst.g; d[i + 2] = dst.b; d[i + 3] = 255; }
+      } else {
+        if (d[i + 3] === 0) continue;
+        if (rgbDistance(d[i], d[i + 1], d[i + 2], src.r, src.g, src.b) <= tol) { d[i] = dst.r; d[i + 1] = dst.g; d[i + 2] = dst.b; }
+      }
     }
     tctx.putImageData(imgData, 0, 0);
     const scale = Math.min(w / imgW, h / imgH);
@@ -2111,6 +2522,11 @@
     document.getElementById('recolorModalBackdrop').classList.add('open');
     renderRecolorPreview();
   }
+  document.getElementById('recolorFromTransparent').addEventListener('change', e => {
+    document.getElementById('recolorFromColorSection').style.opacity = e.target.checked ? '0.4' : '1';
+    document.getElementById('recolorFromColorSection').style.pointerEvents = e.target.checked ? 'none' : 'auto';
+    renderRecolorPreview();
+  });
   document.getElementById('fromColorPicker').addEventListener('input', e => {
     document.getElementById('fromColorHex').value = e.target.value;
     renderRecolorPreview();
@@ -2132,7 +2548,8 @@
     renderRecolorPreview();
   });
   document.getElementById('confirmRecolor').addEventListener('click', () => {
-    applyRecolor(document.getElementById('fromColorHex').value, document.getElementById('toColorHex').value, parseInt(document.getElementById('recolorTolerance').value, 10));
+    const fromTransparent = document.getElementById('recolorFromTransparent').checked;
+    applyRecolor(document.getElementById('fromColorHex').value, document.getElementById('toColorHex').value, parseInt(document.getElementById('recolorTolerance').value, 10), fromTransparent);
     document.getElementById('recolorModalBackdrop').classList.remove('open');
   });
 
@@ -2187,9 +2604,28 @@
     const z = Math.min(availW / imgW, availH / imgH, 32);
     setZoom(Math.max(z, 0.2));
   }
+
+  // keeps the point under the cursor fixed on screen while the zoom level changes
+  function setZoomAtPoint(newZoom, clientX, clientY) {
+    newZoom = Math.max(0.1, Math.min(64, newZoom));
+    if (newZoom === zoom) return;
+    const rectBefore = canvas.getBoundingClientRect();
+    const ix = (clientX - rectBefore.left) / zoom;
+    const iy = (clientY - rectBefore.top) / zoom;
+    zoom = newZoom;
+    updateCanvasDisplaySize();
+    const rectAfter = canvas.getBoundingClientRect();
+    const screenXAfter = rectAfter.left + ix * zoom;
+    const screenYAfter = rectAfter.top + iy * zoom;
+    panX += clientX - screenXAfter;
+    panY += clientY - screenYAfter;
+    updatePanTransform();
+  }
+
   canvasWrap.addEventListener('wheel', e => {
     e.preventDefault();
-    if (e.deltaY < 0) setZoom(zoom * 1.1); else setZoom(zoom / 1.1);
+    const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+    setZoomAtPoint(zoom * factor, e.clientX, e.clientY);
   }, { passive: false });
   window.addEventListener('resize', () => {});
 
@@ -2435,6 +2871,105 @@
 
   // uploaded/dropped images land on their OWN new layer, as a floating selection you can
   // move/resize before it's baked in — the rest of the canvas is untouched.
+  // ---------------- text tool: type directly on the canvas, in place ----------------
+  let activeTextEditor = null; // the contenteditable div currently being edited, or null
+
+  document.getElementById('textSizeSlider').addEventListener('input', e => {
+    document.getElementById('textSizeVal').textContent = e.target.value;
+    if (activeTextEditor) {
+      activeTextEditor.dataset.fontSize = e.target.value;
+      activeTextEditor.style.fontSize = (parseInt(e.target.value, 10) * zoom) + 'px';
+    }
+  });
+
+  function startInlineTextEdit(x, y) {
+    if (activeTextEditor) finishInlineTextEdit(false);
+
+    const fontSize = parseInt(document.getElementById('textSizeSlider').value, 10) || 32;
+    const div = document.createElement('div');
+    div.className = 'inline-text-editor';
+    div.contentEditable = 'true';
+    div.spellcheck = false;
+    div.dataset.fontSize = fontSize;
+    div.dataset.startX = x;
+    div.dataset.startY = y;
+    div.style.left = (x * zoom) + 'px';
+    div.style.top = (y * zoom) + 'px';
+    div.style.fontSize = (fontSize * zoom) + 'px';
+    div.style.color = `rgba(${currentColor.r},${currentColor.g},${currentColor.b},${currentColor.a / 255})`;
+
+    div.addEventListener('mousedown', e => e.stopPropagation());
+    div.addEventListener('keydown', e => {
+      e.stopPropagation();
+      if (e.key === 'Escape') { e.preventDefault(); finishInlineTextEdit(true); }
+    });
+    div.addEventListener('blur', () => finishInlineTextEdit(false));
+
+    canvasInner.appendChild(div);
+    activeTextEditor = div;
+    div.focus();
+  }
+
+  function finishInlineTextEdit(cancel) {
+    if (!activeTextEditor) return;
+    const div = activeTextEditor;
+    activeTextEditor = null;
+    const text = div.innerText;
+    const fontSize = parseInt(div.dataset.fontSize, 10);
+    const startX = parseFloat(div.dataset.startX);
+    const startY = parseFloat(div.dataset.startY);
+    div.remove();
+    if (cancel || !text.trim()) return;
+    addTextToCanvas(text, fontSize, { x: startX, y: startY });
+  }
+
+  async function addTextToCanvas(text, fontSize, point) {
+    const fontStr = `${fontSize}px 'JetBrains Mono', monospace`;
+    try { await document.fonts.load(fontStr); } catch (err) { /* fall back silently */ }
+
+    const measureCanvas = document.createElement('canvas');
+    const mctx = measureCanvas.getContext('2d');
+    mctx.font = fontStr;
+    const lines = text.split('\n');
+    let maxWidth = 0;
+    lines.forEach(line => { maxWidth = Math.max(maxWidth, mctx.measureText(line).width); });
+    const lineHeight = fontSize * 1.25;
+    const padding = Math.max(2, Math.ceil(fontSize * 0.15));
+    const totalW = Math.max(1, Math.ceil(maxWidth) + padding * 2);
+    const totalH = Math.max(1, Math.ceil(lineHeight * lines.length) + padding * 2);
+
+    const fc = document.createElement('canvas');
+    fc.width = totalW; fc.height = totalH;
+    const fcx = fc.getContext('2d');
+    fcx.font = fontStr;
+    fcx.fillStyle = `rgba(${currentColor.r},${currentColor.g},${currentColor.b},${currentColor.a / 255})`;
+    fcx.textBaseline = 'top';
+    lines.forEach((line, i) => fcx.fillText(line, padding, padding + i * lineHeight));
+
+    commitSelection(false);
+    pushHistory();
+
+    const label = text.trim().slice(0, 18) || 'text';
+    const nl = createLayer(label, imgW, imgH, null);
+    layers.push(nl);
+    activeLayerIndex = layers.length - 1;
+    ctx = nl.ctx;
+    layerNameCounter++;
+
+    floatingCanvas = fc;
+    isFloating = true;
+    historyPushedForSelection = true; // history already pushed above for the new-layer step
+
+    // anchor at the same top-left point where typing started, matching what was seen live
+    const px = point ? point.x - padding : (imgW - totalW) / 2;
+    const py = point ? point.y - padding : (imgH - totalH) / 2;
+
+    selectToolUI('select');
+    showSelection({ x: px, y: py, w: totalW, h: totalH });
+    renderLayerList();
+    redrawOverlay();
+  }
+
   function loadImageFile(file) {
     if (!file.type.startsWith('image/')) return;
     const reader = new FileReader();
@@ -2476,6 +3011,26 @@
     return !!document.querySelector('.modal-backdrop.open');
   }
 
+  // paste an image from the clipboard anywhere — routes to the new-canvas dropzone if
+  // that modal is open, otherwise treats it like a normal upload onto the current canvas
+  window.addEventListener('paste', e => {
+    const items = e.clipboardData && e.clipboardData.items;
+    if (!items) return;
+    for (const item of items) {
+      if (item.type && item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (!file) continue;
+        e.preventDefault();
+        if (document.getElementById('newModalBackdrop').classList.contains('open')) {
+          loadPendingNewImage(file);
+        } else {
+          loadImageFile(file);
+        }
+        return;
+      }
+    }
+  });
+
   ['dragenter', 'dragover'].forEach(evt => {
     window.addEventListener(evt, e => {
       if (anyModalOpen()) return;
@@ -2495,6 +3050,102 @@
     if (e.dataTransfer.files && e.dataTransfer.files[0]) loadImageFile(e.dataTransfer.files[0]);
   });
 
+  // ---------------- project save/load (.json) ----------------
+  function exportProjectJSON() {
+    const data = {
+      type: 'image-editor-project',
+      version: 1,
+      width: imgW,
+      height: imgH,
+      activeLayerIndex,
+      layers: layers.map(l => ({
+        id: l.id, name: l.name, visible: l.visible, opacity: l.opacity, clipped: l.clipped,
+        data: l.canvas.toDataURL('image/png')
+      }))
+    };
+    const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.download = 'project.json';
+    link.href = url;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function importProjectJSON(file) {
+    const reader = new FileReader();
+    reader.onload = async ev => {
+      let data;
+      try { data = JSON.parse(ev.target.result); }
+      catch (err) { alert('that file isn\'t a valid project (.json)'); return; }
+      if (!data || !Array.isArray(data.layers) || !data.width || !data.height) {
+        alert('that file isn\'t a valid project (.json)');
+        return;
+      }
+
+      commitSelection(false);
+
+      try {
+        const newLayers = await Promise.all(data.layers.map(ld => new Promise((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => {
+            const c = document.createElement('canvas');
+            c.width = data.width; c.height = data.height;
+            const cx = c.getContext('2d', { willReadFrequently: true });
+            cx.drawImage(img, 0, 0);
+            resolve({
+              id: ld.id || ('l' + (layerIdCounter++)),
+              name: ld.name || 'layer',
+              canvas: c, ctx: cx,
+              visible: ld.visible !== false,
+              opacity: typeof ld.opacity === 'number' ? ld.opacity : 1,
+              clipped: !!ld.clipped
+            });
+          };
+          img.onerror = reject;
+          img.src = ld.data;
+        })));
+
+        if (!newLayers.length) { alert('project file has no layers'); return; }
+
+        imgW = data.width; imgH = data.height;
+        layers = newLayers;
+        activeLayerIndex = Math.min(Math.max(0, data.activeLayerIndex || 0), layers.length - 1);
+        ctx = layers[activeLayerIndex].ctx;
+        canvas.width = imgW; canvas.height = imgH;
+        overlayCanvas.width = imgW; overlayCanvas.height = imgH;
+        history.length = 0; redoStack.length = 0; updateHistoryButtons();
+        composite();
+        renderLayerList();
+        updateCanvasDisplaySize();
+        updateDimsLabel();
+        fitZoom();
+      } catch (err) {
+        alert('could not load that project file');
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  const projectBtn = document.getElementById('btnProject');
+  const projectMenu = document.getElementById('projectMenu');
+  projectBtn.addEventListener('click', e => { e.stopPropagation(); projectMenu.classList.toggle('open'); });
+  projectMenu.addEventListener('click', e => e.stopPropagation());
+  window.addEventListener('click', () => projectMenu.classList.remove('open'));
+
+  document.getElementById('btnSaveProject').addEventListener('click', () => {
+    projectMenu.classList.remove('open');
+    exportProjectJSON();
+  });
+  document.getElementById('btnLoadProject').addEventListener('click', () => {
+    projectMenu.classList.remove('open');
+    document.getElementById('projectFileInput').click();
+  });
+  document.getElementById('projectFileInput').addEventListener('change', e => {
+    if (e.target.files && e.target.files[0]) importProjectJSON(e.target.files[0]);
+    e.target.value = '';
+  });
+
   // ---------------- download ----------------
   function downloadPNG() {
     const link = document.createElement('a');
@@ -2502,7 +3153,43 @@
     link.href = canvas.toDataURL('image/png');
     link.click();
   }
-  document.getElementById('btnDownload').addEventListener('click', downloadPNG);
+
+  let downloadFiletype = 'png';
+  document.querySelectorAll('#downloadModalBackdrop [data-filetype]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      downloadFiletype = btn.dataset.filetype;
+      document.querySelectorAll('#downloadModalBackdrop [data-filetype]').forEach(b => b.classList.toggle('active', b === btn));
+    });
+  });
+
+  function openDownloadModal() {
+    document.getElementById('downloadModalBackdrop').classList.add('open');
+  }
+
+  document.getElementById('confirmDownload').addEventListener('click', () => {
+    let name = document.getElementById('downloadFilename').value.trim() || 'edit';
+    const ext = downloadFiletype === 'jpeg' ? 'jpg' : downloadFiletype;
+    let sourceCanvas = canvas;
+    if (downloadFiletype === 'jpeg') {
+      // jpeg has no alpha channel — flatten onto white first so transparency doesn't turn black
+      const flat = document.createElement('canvas');
+      flat.width = imgW; flat.height = imgH;
+      const fctx = flat.getContext('2d');
+      fctx.fillStyle = '#ffffff';
+      fctx.fillRect(0, 0, imgW, imgH);
+      fctx.drawImage(canvas, 0, 0);
+      sourceCanvas = flat;
+    }
+    const link = document.createElement('a');
+    link.download = `${name}.${ext}`;
+    link.href = sourceCanvas.toDataURL(`image/${downloadFiletype}`, 0.92);
+    link.click();
+    document.getElementById('downloadModalBackdrop').classList.remove('open');
+  });
+
+  document.getElementById('btnDownload').addEventListener('click', e => {
+    if (e.shiftKey) openDownloadModal(); else downloadPNG();
+  });
 
   // ---------------- init ----------------
   buildSwatches();

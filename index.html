@@ -290,6 +290,26 @@
   #selectionBox .handle[data-handle="s"]{ bottom:-6px; left:50%; margin-left:-5.5px; cursor:ns-resize; }
   #selectionBox .handle[data-handle="sw"]{ bottom:-6px; left:-6px; cursor:nesw-resize; }
   #selectionBox .handle[data-handle="w"]{ top:50%; left:-6px; margin-top:-5.5px; cursor:ew-resize; }
+  #selectionBox .rotate-stem{
+    position:absolute; top:-22px; left:50%; width:1.5px; height:16px;
+    margin-left:-0.75px; background:var(--accent); pointer-events:none;
+  }
+  #selectionBox .rotate-handle{
+    position:absolute; top:-34px; left:50%; margin-left:-7px;
+    width:14px; height:14px; border-radius:50%;
+    background:var(--accent); border:1.5px solid #0a0a0f;
+    cursor:grab; z-index:6; box-sizing:border-box;
+  }
+  #selectionBox .rotate-handle:active{ cursor:grabbing; }
+  #selectionBox .rotate-label{
+    position:absolute; top:-56px; left:50%; transform:translateX(-50%);
+    font-size:11px; font-family:'JetBrains Mono', monospace; font-weight:600;
+    color:var(--accent); background:rgba(10,10,15,.9);
+    border:1px solid var(--border); border-radius:6px;
+    padding:2px 7px; white-space:nowrap; pointer-events:none;
+    display:none; z-index:7;
+  }
+  #selectionBox.rotating .rotate-label{ display:block; }
 
   /* ---------- in-place text editing ---------- */
   .inline-text-editor{
@@ -330,9 +350,20 @@
   .layer-row{
     display:flex; align-items:center; gap:8px;
     background:var(--panel2); border:1px solid var(--border); border-radius:8px;
-    padding:6px 8px; cursor:pointer;
+    padding:6px 8px; cursor:grab;
+    position:relative; user-select:none;
+    transition: opacity .12s, box-shadow .12s, border-color .12s;
   }
   .layer-row.active{ border-color:var(--accent); background:rgba(179,157,219,.1); }
+  .layer-row.dragging{ opacity:.45; cursor:grabbing; }
+  .layer-row.drag-over-top{ box-shadow: inset 0 2px 0 0 var(--accent); }
+  .layer-row.drag-over-bottom{ box-shadow: inset 0 -2px 0 0 var(--accent); }
+  .layer-row.clip-target-valid{
+    outline:1px dashed var(--accent); outline-offset:1px;
+  }
+  .layer-row.clip-target-hover{
+    border-color:var(--accent); background:rgba(179,157,219,.18);
+  }
   .layer-row .layer-vis{ flex-shrink:0; }
   .layer-thumb{
     width:32px; height:32px; border-radius:4px; flex-shrink:0;
@@ -348,12 +379,41 @@
   .layer-clip{
     flex-shrink:0; background:none; border:none; color:var(--text-dim);
     font-size:13px; cursor:pointer; padding:2px 5px; border-radius:4px;
-    line-height:1;
+    line-height:1; touch-action:none;
   }
   .layer-clip:hover{ color:var(--accent); }
   .layer-clip.active{ color:var(--accent); background:rgba(179,157,219,.15); }
   .layer-clip:disabled{ opacity:.25; cursor:not-allowed; }
   .layer-clip:disabled:hover{ color:var(--text-dim); }
+  .layer-clip.clip-dragging{ color:var(--accent); background:rgba(179,157,219,.3); cursor:grabbing; }
+
+  /* layer context menu */
+  #layerCtxMenu{
+    position:fixed; z-index:5000; min-width:170px;
+    background:var(--panel); border:1px solid var(--border); border-radius:8px;
+    box-shadow:0 8px 28px rgba(0,0,0,.45); padding:4px;
+    display:none;
+  }
+  #layerCtxMenu.open{ display:block; }
+  #layerCtxMenu button{
+    display:block; width:100%; text-align:left;
+    background:none; border:none; color:var(--text);
+    font-family:inherit; font-size:12px; padding:8px 10px;
+    border-radius:6px; cursor:pointer;
+  }
+  #layerCtxMenu button:hover{ background:rgba(179,157,219,.15); color:var(--accent); }
+  #layerCtxMenu button:disabled{ opacity:.35; cursor:not-allowed; color:var(--text-dim); }
+  #layerCtxMenu button:disabled:hover{ background:none; color:var(--text-dim); }
+  #layerCtxMenu .ctx-sep{
+    height:1px; background:var(--border); margin:4px 6px;
+  }
+
+  /* floating ghost while reordering layers */
+  #layerDragGhost{
+    position:fixed; z-index:4000; pointer-events:none;
+    opacity:.85; width:190px;
+    display:none;
+  }
   .layer-export{
     flex-shrink:0; background:none; border:none; color:var(--text-dim);
     font-size:13px; cursor:pointer; padding:2px 5px; border-radius:4px;
@@ -369,20 +429,82 @@
 
   /* ---------- bottom status bar ---------- */
   #statusbar{
-    display:flex; align-items:center; gap:16px;
+    display:flex; align-items:center; gap:12px;
     padding:6px 14px; background:var(--panel);
     border-top:1px solid var(--border);
     font-size:11px; color:var(--text-dim);
     flex-shrink:0;
+    position:relative;
   }
   #selectionHint{ color:var(--accent); display:none; }
   #statusbar .zoom-controls{ display:flex; align-items:center; gap:6px; margin-left:auto; }
-  #statusbar .zoom-controls button{
+  #statusbar .zoom-controls button,
+  #statusbar .status-btn{
     background:none; border:1px solid var(--border); color:var(--text-dim);
     width:22px; height:22px; border-radius:5px; cursor:pointer; font-size:13px;
     display:flex; align-items:center; justify-content:center;
   }
-  #statusbar .zoom-controls button:hover{ color:var(--accent); border-color:var(--accent-dim); }
+  #statusbar .zoom-controls button:hover,
+  #statusbar .status-btn:hover{ color:var(--accent); border-color:var(--accent-dim); }
+  #settingsPopover{
+    display:none; position:absolute; left:10px; bottom:36px; z-index:6000;
+    width:240px; background:var(--panel); border:1px solid var(--border);
+    border-radius:10px; box-shadow:0 10px 32px rgba(0,0,0,.5); padding:12px;
+  }
+  #settingsPopover.open{ display:block; }
+  #settingsPopover h4{
+    margin:0 0 10px; font-size:12px; color:var(--text); font-weight:600;
+  }
+  #settingsPopover .check-row{ margin-bottom:0; }
+
+  /* ---------- custom colour picker ---------- */
+  #customColorPicker{
+    display:none; position:fixed; z-index:7000;
+    width:240px; background:var(--panel); border:1px solid var(--border);
+    border-radius:12px; box-shadow:0 12px 40px rgba(0,0,0,.55);
+    padding:12px; user-select:none;
+  }
+  #customColorPicker.open{ display:block; }
+  .ccp-body{ display:flex; gap:10px; }
+  #ccpSv{
+    width:180px; height:140px; border-radius:8px; cursor:crosshair;
+    border:1px solid var(--border); position:relative; touch-action:none;
+  }
+  #ccpSvCursor{
+    position:absolute; width:12px; height:12px; margin:-6px 0 0 -6px;
+    border:2px solid #fff; border-radius:50%;
+    box-shadow:0 0 0 1px rgba(0,0,0,.55); pointer-events:none;
+  }
+  #ccpHue{
+    width:18px; height:140px; border-radius:8px; cursor:ns-resize;
+    border:1px solid var(--border); position:relative; touch-action:none;
+    background:linear-gradient(to bottom,
+      #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%,
+      #0000ff 67%, #ff00ff 83%, #ff0000 100%);
+  }
+  #ccpHueCursor{
+    position:absolute; left:-3px; right:-3px; height:4px; margin-top:-2px;
+    border:1.5px solid #fff; border-radius:2px;
+    box-shadow:0 0 0 1px rgba(0,0,0,.5); pointer-events:none; background:rgba(0,0,0,.25);
+  }
+  .ccp-footer{ margin-top:10px; display:flex; flex-direction:column; gap:8px; }
+  .ccp-preview-row{ display:flex; align-items:center; gap:8px; }
+  #ccpPreview{
+    width:36px; height:36px; border-radius:8px; border:1px solid var(--border); flex-shrink:0;
+  }
+  #ccpHex{
+    flex:1; background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    border-radius:6px; padding:6px 8px; font-family:inherit; font-size:12px;
+  }
+  .ccp-rgb{ display:flex; gap:6px; }
+  .ccp-rgb label{
+    flex:1; display:flex; flex-direction:column; gap:3px;
+    font-size:10px; color:var(--text-dim); text-transform:uppercase; letter-spacing:.04em;
+  }
+  .ccp-rgb input{
+    width:100%; background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    border-radius:6px; padding:5px 6px; font-family:inherit; font-size:12px; box-sizing:border-box;
+  }
 
   /* ---------- modals ---------- */
   .modal-backdrop{
@@ -479,6 +601,20 @@
   #newImageFilename{ font-size:11px; color:var(--text); flex:1; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #newImageClear{ flex-shrink:0; }
 
+  .project-name-input{
+    width:140px; max-width:18vw;
+    background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    border-radius:6px; padding:5px 8px; font-family:inherit; font-size:12px;
+  }
+  .project-name-input:focus{ outline:none; border-color:var(--accent); }
+  .menu-check{
+    display:flex; align-items:center; gap:8px;
+    padding:8px 10px; font-size:12px; color:var(--text); cursor:pointer;
+    user-select:none;
+  }
+  .menu-check:hover{ background:rgba(179,157,219,.1); color:var(--accent); }
+  .menu-check input{ accent-color:var(--accent); }
+
   .adjust-preview-wrap{
     border-radius:8px; overflow:hidden; margin-bottom:14px;
     border:1px solid var(--border);
@@ -536,12 +672,14 @@
         <div class="menu-sep"></div>
         <button data-filter="colorkey">color key → transparent…</button>
         <button data-filter="recolor">recolor a specific color…</button>
+        <button data-filter="outline">outline…</button>
       </div>
     </div>
     <div class="sep"></div>
     <button class="btn" id="btnDeselect" disabled title="deselect (esc)">✓ deselect</button>
     <button class="btn" id="btnClear" title="clear active layer">clear</button>
     <div class="spacer"></div>
+    <input type="text" id="projectNameInput" class="project-name-input" placeholder="project name" value="untitled" title="project name (used for exports &amp; autosaves)" spellcheck="false">
     <button class="btn icon-only" id="btnKeybinds" title="keyboard shortcuts">?</button>
     <button class="btn" id="btnDownload">↓ download png</button>
   </div>
@@ -654,7 +792,7 @@
           <input type="range" id="shapeStrokeSlider" min="1" max="30" value="2">
           <span class="val-badge" id="shapeStrokeVal">2</span>
         </div>
-        <div class="hint-box">drag to draw. hold <b>shift</b> to constrain to a square/circle or a straight 45° line.</div>
+        <div class="hint-box">drag to draw. hold <b>shift</b> to constrain to a square/circle or a straight 45° line. hold <b>alt</b> to stop the shape at the canvas edges.</div>
       </div>
 
       <div class="group" id="textGroup" style="display:none;">
@@ -669,8 +807,16 @@
 
       <div class="group" id="selectGroup" style="display:none;">
         <div class="group-label">selection</div>
+        <label class="field-label">rotation</label>
+        <div class="row">
+          <input type="number" id="selRotationInput" step="0.1" value="0" style="width:72px;">
+          <span class="val-badge">°</span>
+          <button type="button" class="btn" id="selRotSnap45" title="snap to nearest 45°" style="padding:4px 8px; font-size:11px;">45°</button>
+          <button type="button" class="btn" id="selRotZero" title="reset rotation" style="padding:4px 8px; font-size:11px;">0°</button>
+        </div>
         <div class="hint-box">
           drag inside to <b>move</b>, drag a handle to <b>resize</b>.<br>
+          drag the <b>top circle</b> to <b>rotate</b> — hold <b>shift</b> to snap to 45°.<br>
           hold <b>shift</b> while resizing to lock aspect ratio.<br>
           click outside, press <b>esc</b>, or hit deselect to drop it in.<br>
           <b>delete</b> discards it instead.
@@ -701,6 +847,9 @@
         <canvas id="overlayCanvas" width="64" height="64"></canvas>
         <svg id="gridOverlay"></svg>
         <div id="selectionBox">
+          <div class="rotate-stem"></div>
+          <div class="rotate-handle" title="rotate (shift = snap 45°)"></div>
+          <div class="rotate-label" id="selRotateLabel">0°</div>
           <div class="handle" data-handle="nw"></div>
           <div class="handle" data-handle="n"></div>
           <div class="handle" data-handle="ne"></div>
@@ -729,8 +878,34 @@
     </div>
   </div>
 
+  <!-- layer right-click menu -->
+  <div id="layerCtxMenu" role="menu">
+    <button type="button" data-action="merge-down">Merge Layer Down</button>
+    <button type="button" data-action="merge-up">Merge Layer Up</button>
+    <button type="button" data-action="apply-clip">Apply Clipping</button>
+    <div class="ctx-sep"></div>
+    <button type="button" data-action="set-opacity">Set Opacity…</button>
+  </div>
+  <div id="layerDragGhost"></div>
+
   <!-- STATUS BAR -->
   <div id="statusbar">
+    <button type="button" class="status-btn" id="btnSettings" title="settings">⚙</button>
+    <div id="settingsPopover" role="dialog" aria-label="settings">
+      <h4>settings</h4>
+      <div class="check-row">
+        <input type="checkbox" id="settingCustomPicker" checked>
+        <label for="settingCustomPicker">custom colour picker</label>
+      </div>
+      <div class="check-row" style="margin-top:8px;">
+        <input type="checkbox" id="settingStayEyedropper">
+        <label for="settingStayEyedropper">keep eyedropper after pick</label>
+      </div>
+      <div class="check-row" style="margin-top:8px;">
+        <input type="checkbox" id="autosaveCheck">
+        <label for="autosaveCheck">autosave (every 1 min if changed)</label>
+      </div>
+    </div>
     <span id="dimsLabel">64 × 64 px</span>
     <span id="posLabel">—</span>
     <span id="selectionHint">selection active — esc / click outside to drop in</span>
@@ -739,6 +914,29 @@
       <span id="zoomLabel">100%</span>
       <button id="zoomIn">+</button>
       <button id="zoomFit" title="fit to view">⤢</button>
+    </div>
+  </div>
+</div>
+
+<!-- CUSTOM COLOUR PICKER -->
+<div id="customColorPicker" role="dialog" aria-label="colour picker">
+  <div class="ccp-body">
+    <div id="ccpSv">
+      <div id="ccpSvCursor"></div>
+    </div>
+    <div id="ccpHue">
+      <div id="ccpHueCursor"></div>
+    </div>
+  </div>
+  <div class="ccp-footer">
+    <div class="ccp-preview-row">
+      <div id="ccpPreview"></div>
+      <input type="text" id="ccpHex" spellcheck="false" maxlength="7">
+    </div>
+    <div class="ccp-rgb">
+      <label>R<input type="number" id="ccpR" min="0" max="255" step="1"></label>
+      <label>G<input type="number" id="ccpG" min="0" max="255" step="1"></label>
+      <label>B<input type="number" id="ccpB" min="0" max="255" step="1"></label>
     </div>
   </div>
 </div>
@@ -851,6 +1049,43 @@
   </div>
 </div>
 
+<!-- OUTLINE MODAL -->
+<div class="modal-backdrop" id="outlineModalBackdrop">
+  <div class="modal">
+    <h3>outline</h3>
+    <div class="adjust-preview-wrap">
+      <canvas id="outlinePreview" width="280" height="180"></canvas>
+    </div>
+    <label class="field-label">target colour (edges of this)</label>
+    <div class="row">
+      <input type="color" id="outlineTargetPicker" value="#000000">
+      <input type="text" class="hex" id="outlineTargetHex" value="#000000">
+      <button class="btn icon-only" id="outlineTargetEyedropper" title="pick color from canvas">✎</button>
+    </div>
+    <label class="field-label">tolerance</label>
+    <div class="row">
+      <input type="range" id="outlineTolerance" min="0" max="100" value="20">
+      <span class="val-badge" id="outlineToleranceVal">20</span>
+    </div>
+    <label class="field-label">outline colour</label>
+    <div class="row">
+      <input type="color" id="outlineColorPicker" value="#808080">
+      <input type="text" class="hex" id="outlineColorHex" value="#808080">
+      <button class="btn icon-only" id="outlineColorEyedropper" title="pick color from canvas">✎</button>
+    </div>
+    <label class="field-label">thickness (inward, over the top)</label>
+    <div class="row">
+      <input type="range" id="outlineThickness" min="1" max="32" value="2">
+      <span class="val-badge" id="outlineThicknessVal">2</span>
+    </div>
+    <div class="hint-box">paints the outline colour on the <b>edges of matching pixels</b>, growing inward by thickness — never outside the matched shape or off-canvas.</div>
+    <div class="modal-actions">
+      <button class="btn" data-close="outlineModalBackdrop">cancel</button>
+      <button class="btn active" id="confirmOutline">apply</button>
+    </div>
+  </div>
+</div>
+
 <!-- RECOLOR MODAL -->
 <div class="modal-backdrop" id="recolorModalBackdrop">
   <div class="modal">
@@ -876,6 +1111,7 @@
     <div class="row">
       <input type="color" id="toColorPicker" value="#00ff00">
       <input type="text" class="hex" id="toColorHex" value="#00ff00">
+      <button class="btn icon-only" id="toEyedropper" title="pick color from canvas">✎</button>
     </div>
     <div class="modal-actions">
       <button class="btn" data-close="recolorModalBackdrop">cancel</button>
@@ -905,6 +1141,7 @@
       <div>deselect (commit to layer)</div><div class="kb-key">Esc</div>
       <div>delete selected pixels / discard floating selection</div><div class="kb-key">Delete</div>
       <div>lock aspect ratio while resizing</div><div class="kb-key">Shift + drag handle</div>
+      <div>snap rotation to 45°</div><div class="kb-key">Shift + drag rotate</div>
 
       <div class="kb-section-label">history &amp; file</div>
       <div>undo</div><div class="kb-key">Ctrl+Z</div>
@@ -948,9 +1185,11 @@
 
   // ---------------- state ----------------
   const canvas = document.getElementById('drawCanvas');       // visible composite surface
-  const compCtx = canvas.getContext('2d', { willReadFrequently: true });
+  // willReadFrequently forces a permanent CPU mirror of the GPU texture — expensive at 2560².
+  // Only layer contexts need frequent reads (fill/history); the composite is mostly drawn to.
+  const compCtx = canvas.getContext('2d', { alpha: true, willReadFrequently: false });
   const overlayCanvas = document.getElementById('overlayCanvas');
-  const overlayCtx = overlayCanvas.getContext('2d');
+  const overlayCtx = overlayCanvas.getContext('2d', { alpha: true, willReadFrequently: false });
   const canvasInner = document.getElementById('canvas-inner');
   const canvasWrap = document.getElementById('canvas-wrap');
   const gridOverlay = document.getElementById('gridOverlay');
@@ -982,7 +1221,7 @@
 
   const history = [];
   const redoStack = [];
-  const MAX_HISTORY = 30;
+  const MAX_HISTORY = 20; // keep undo depth usable without retaining dozens of full bitmaps
 
   // ---------------- layers ----------------
   let layers = [];            // bottom -> top order
@@ -990,13 +1229,78 @@
   let layerIdCounter = 0;
   let layerNameCounter = 0;
   let ctx = null;              // ALWAYS points at layers[activeLayerIndex]'s context
+  // Layers touched since the last history snapshot — used for copy-on-write history.
+  const dirtyLayerIds = new Set();
+
+  // Reusable scratch canvases (avoid allocating full-size temps on every flip/filter/stroke).
+  let scratchCanvas = null;
+  let scratchCtx = null;
+  let clipMaskW = 0, clipMaskH = 0;
+  let thumbsRaf = 0;
+  let compositeRaf = 0;
+  let compositeNeedsThumbs = false;
+
+  function ensureScratch(w, h) {
+    if (!scratchCanvas) {
+      scratchCanvas = document.createElement('canvas');
+      scratchCtx = scratchCanvas.getContext('2d', { willReadFrequently: false });
+    }
+    if (scratchCanvas.width !== w || scratchCanvas.height !== h) {
+      scratchCanvas.width = w;
+      scratchCanvas.height = h;
+    }
+    return scratchCtx;
+  }
 
   function createLayer(name, w, h, fillMode) {
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
-    const cx = c.getContext('2d', { willReadFrequently: true });
+    // willReadFrequently: flood-fill + history snapshots read pixels often on layers.
+    const cx = c.getContext('2d', { willReadFrequently: true, alpha: true });
     if (fillMode === 'white') { cx.fillStyle = '#ffffff'; cx.fillRect(0, 0, w, h); }
-    return { id: 'l' + (layerIdCounter++), name, canvas: c, ctx: cx, visible: true, opacity: 1, clipped: false };
+    const layer = {
+      id: 'l' + (layerIdCounter++), name, canvas: c, ctx: cx,
+      visible: true, opacity: 1, clipped: false, clipBaseId: null
+    };
+    dirtyLayerIds.add(layer.id);
+    return layer;
+  }
+
+  /** Resolve which layer index this layer is clipped to (−1 = none). Must be strictly below. */
+  function getClipBaseIndex(layerIndex) {
+    const l = layers[layerIndex];
+    if (!l || !l.clipped || layerIndex <= 0) return -1;
+    if (l.clipBaseId) {
+      const j = layers.findIndex(x => x.id === l.clipBaseId);
+      if (j >= 0 && j < layerIndex) return j;
+    }
+    // default / fallback: immediately below
+    return layerIndex - 1;
+  }
+
+  /** Drop invalid clip targets after reorder/delete (base must stay below the clipped layer). */
+  function sanitizeClips() {
+    for (let i = 0; i < layers.length; i++) {
+      const l = layers[i];
+      if (!l.clipped) { l.clipBaseId = null; continue; }
+      const base = getClipBaseIndex(i);
+      if (base < 0) {
+        l.clipped = false;
+        l.clipBaseId = null;
+      } else {
+        l.clipBaseId = layers[base].id;
+      }
+    }
+  }
+
+  function markActiveDirty() {
+    if (layers[activeLayerIndex]) dirtyLayerIds.add(layers[activeLayerIndex].id);
+  }
+  function markAllDirty() {
+    for (let i = 0; i < layers.length; i++) dirtyLayerIds.add(layers[i].id);
+  }
+  function markLayerDirtyByIndex(i) {
+    if (layers[i]) dirtyLayerIds.add(layers[i].id);
   }
 
   function setActiveLayer(i) {
@@ -1016,37 +1320,93 @@
   // tool's normal behavior; when the toggle is on, the same operation is repeated identically
   // on every layer in the document.
   function forEachTargetLayer(fn) {
-    if (!editAllLayers) { fn(); return; }
+    if (!editAllLayers) {
+      markActiveDirty();
+      fn();
+      return;
+    }
     const savedCtx = ctx;
-    layers.forEach(l => { ctx = l.ctx; fn(); });
+    layers.forEach(l => {
+      dirtyLayerIds.add(l.id);
+      ctx = l.ctx;
+      fn();
+    });
     ctx = savedCtx;
   }
 
   const clipMaskCanvas = document.createElement('canvas');
+  let clipMaskCtx = null;
 
-  function composite() {
+  function ensureClipMaskSize() {
+    // CRITICAL: assigning canvas.width/height reallocates the full bitmap every time.
+    // Only resize when document dimensions actually change.
+    if (clipMaskW === imgW && clipMaskH === imgH && clipMaskCtx) return;
+    clipMaskCanvas.width = imgW;
+    clipMaskCanvas.height = imgH;
+    clipMaskW = imgW;
+    clipMaskH = imgH;
+    clipMaskCtx = clipMaskCanvas.getContext('2d', { willReadFrequently: false });
+  }
+
+  function composite(opts) {
+    // opts.immediateThumbs — update layer thumbs now (default true for discrete actions).
+    // During rapid drawing we coalesce thumbnails to one rAF to avoid thrashing.
+    const immediateThumbs = !opts || opts.immediateThumbs !== false;
     compCtx.clearRect(0, 0, imgW, imgH);
     for (let i = 0; i < layers.length; i++) {
       const l = layers[i];
       if (!l.visible) continue;
       compCtx.globalAlpha = l.opacity;
-      if (l.clipped && i > 0) {
-        // render this layer masked by whatever alpha exists on the layer directly below it —
-        // anything drawn outside that layer's shape simply never shows up
-        clipMaskCanvas.width = imgW; clipMaskCanvas.height = imgH;
-        const mctx = clipMaskCanvas.getContext('2d');
-        mctx.clearRect(0, 0, imgW, imgH);
-        mctx.drawImage(l.canvas, 0, 0);
-        mctx.globalCompositeOperation = 'destination-in';
-        mctx.drawImage(layers[i - 1].canvas, 0, 0);
-        mctx.globalCompositeOperation = 'source-over';
+      const clipBase = getClipBaseIndex(i);
+      if (clipBase >= 0) {
+        // mask this layer by the alpha of its clip base (any layer below, not only immediate)
+        ensureClipMaskSize();
+        clipMaskCtx.clearRect(0, 0, imgW, imgH);
+        clipMaskCtx.globalCompositeOperation = 'source-over';
+        clipMaskCtx.drawImage(l.canvas, 0, 0);
+        clipMaskCtx.globalCompositeOperation = 'destination-in';
+        clipMaskCtx.drawImage(layers[clipBase].canvas, 0, 0);
+        clipMaskCtx.globalCompositeOperation = 'source-over';
         compCtx.drawImage(clipMaskCanvas, 0, 0);
       } else {
         compCtx.drawImage(l.canvas, 0, 0);
       }
     }
     compCtx.globalAlpha = 1;
-    renderThumbnails();
+    if (immediateThumbs) {
+      renderThumbnails();
+    } else {
+      scheduleThumbnails();
+    }
+  }
+
+  function scheduleThumbnails() {
+    if (thumbsRaf) return;
+    thumbsRaf = requestAnimationFrame(() => {
+      thumbsRaf = 0;
+      renderThumbnails();
+    });
+  }
+
+  // Coalesce full composites during continuous drawing (mousemove brush strokes).
+  function scheduleComposite() {
+    compositeNeedsThumbs = true;
+    if (compositeRaf) return;
+    compositeRaf = requestAnimationFrame(() => {
+      compositeRaf = 0;
+      const thumbs = compositeNeedsThumbs;
+      compositeNeedsThumbs = false;
+      composite({ immediateThumbs: false });
+      if (thumbs) scheduleThumbnails();
+    });
+  }
+
+  function flushComposite() {
+    if (compositeRaf) {
+      cancelAnimationFrame(compositeRaf);
+      compositeRaf = 0;
+    }
+    composite({ immediateThumbs: true });
   }
 
   function renderThumbnails() {
@@ -1055,7 +1415,8 @@
       const l = layers[i];
       if (!l) return;
       const tc = row.querySelector('.layer-thumb');
-      const tctx = tc.getContext('2d');
+      if (!tc) return;
+      const tctx = tc.getContext('2d', { willReadFrequently: false });
       tctx.clearRect(0, 0, 32, 32);
       tctx.fillStyle = '#2a2a32';
       tctx.fillRect(0, 0, 32, 32);
@@ -1074,37 +1435,77 @@
       const row = document.createElement('div');
       row.className = 'layer-row' + (i === activeLayerIndex ? ' active' : '');
       row.dataset.index = i;
+      row.draggable = false; // custom pointer drag (avoids fighting native HTML5 DnD)
+      const clipTitle = l.clipped
+        ? (() => {
+            const bi = getClipBaseIndex(i);
+            const baseName = bi >= 0 ? layers[bi].name : 'layer below';
+            return `clipped to “${baseName}” — click to unclip, hold & drag to retarget`;
+          })()
+        : (i === 0 ? 'bottom layer (nothing to clip to)' : 'click to clip to layer below — hold & drag onto any lower layer');
       row.innerHTML = `
-        <input type="checkbox" class="layer-vis" ${l.visible ? 'checked' : ''}>
+        <input type="checkbox" class="layer-vis" ${l.visible ? 'checked' : ''} title="visibility">
         <canvas class="layer-thumb" width="32" height="32"></canvas>
         <div class="layer-info">
           <div class="layer-name">${escapeHtml(l.name)}</div>
-          <input type="range" class="layer-opacity" min="0" max="100" value="${Math.round(l.opacity * 100)}">
+          <input type="range" class="layer-opacity" min="0" max="100" value="${Math.round(l.opacity * 100)}" title="opacity ${Math.round(l.opacity * 100)}%">
         </div>
-        <button class="layer-clip${l.clipped ? ' active' : ''}" title="clip to layer below" ${i === 0 ? 'disabled' : ''}>⧉</button>
-        <button class="layer-export" title="export this layer as PNG">↓</button>
-        <button class="layer-del" title="delete layer">×</button>
+        <button type="button" class="layer-clip${l.clipped ? ' active' : ''}" title="${escapeHtml(clipTitle)}" ${i === 0 ? 'disabled' : ''}>⧉</button>
+        <button type="button" class="layer-export" title="export this layer as PNG">↓</button>
+        <button type="button" class="layer-del" title="delete layer">×</button>
       `;
       panel.appendChild(row);
       updateRangeFill(row.querySelector('.layer-opacity'));
 
-      row.addEventListener('click', () => setActiveLayer(i));
+      row.addEventListener('click', e => {
+        // ignore clicks that started a drag
+        if (layerDrag.suppressClick) return;
+        if (e.target.closest('button, input, .layer-name')) return;
+        setActiveLayer(i);
+      });
+      row.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        setActiveLayer(i);
+        openLayerContextMenu(e.clientX, e.clientY, i);
+      });
+
+      // --- drag reorder (mousedown on row chrome, not on controls) ---
+      row.addEventListener('mousedown', e => {
+        if (e.button !== 0) return;
+        if (e.target.closest('button, input, .layer-name')) return;
+        beginLayerReorder(e, i, row);
+      });
+
       row.querySelector('.layer-vis').addEventListener('change', e => {
         l.visible = e.target.checked;
         composite();
       });
       row.querySelector('.layer-opacity').addEventListener('input', e => {
         l.opacity = parseInt(e.target.value, 10) / 100;
+        e.target.title = `opacity ${Math.round(l.opacity * 100)}%`;
         composite();
         if (isFloating && i === activeLayerIndex) redrawOverlay();
       });
-      row.querySelector('.layer-clip').addEventListener('click', e => {
-        e.stopPropagation();
-        if (i === 0) return;
-        l.clipped = !l.clipped;
-        composite();
-        renderLayerList();
+      row.querySelector('.layer-opacity').addEventListener('change', () => {
+        // commit opacity change to history once the user finishes scrubbing
+        // (history is pushed lazily only when they use Set Opacity / merge / reorder)
       });
+
+      // clip: click toggles to layer-below; hold+drag retargets to any lower layer
+      const clipBtn = row.querySelector('.layer-clip');
+      clipBtn.addEventListener('mousedown', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (i === 0 || clipBtn.disabled) return;
+        beginClipDrag(e, i, clipBtn);
+      });
+      clipBtn.addEventListener('click', e => {
+        // click handled on mouseup of clip drag (toggle vs retarget)
+        e.preventDefault();
+        e.stopPropagation();
+      });
+
       row.querySelector('.layer-export').addEventListener('click', e => {
         e.stopPropagation();
         const safeName = (l.name || 'layer').trim().replace(/[^a-z0-9_\- ]/gi, '_') || 'layer';
@@ -1126,6 +1527,412 @@
     document.getElementById('btnLayerUp').disabled = activeLayerIndex >= layers.length - 1;
     document.getElementById('btnLayerDown').disabled = activeLayerIndex <= 0;
     renderThumbnails();
+  }
+
+  // ---------- layer context menu ----------
+  const layerCtxMenu = document.getElementById('layerCtxMenu');
+  let layerCtxIndex = -1;
+
+  function openLayerContextMenu(x, y, index) {
+    layerCtxIndex = index;
+    const mergeDownBtn = layerCtxMenu.querySelector('[data-action="merge-down"]');
+    const mergeUpBtn = layerCtxMenu.querySelector('[data-action="merge-up"]');
+    const applyClipBtn = layerCtxMenu.querySelector('[data-action="apply-clip"]');
+    mergeDownBtn.disabled = index <= 0;
+    mergeUpBtn.disabled = index >= layers.length - 1;
+    // Only enabled when this layer is actively clipped to a valid base below it
+    applyClipBtn.disabled = getClipBaseIndex(index) < 0;
+
+    layerCtxMenu.classList.add('open');
+    // position, clamp to viewport
+    const pad = 6;
+    layerCtxMenu.style.left = '0px';
+    layerCtxMenu.style.top = '0px';
+    const rect = layerCtxMenu.getBoundingClientRect();
+    let left = x;
+    let top = y;
+    if (left + rect.width > window.innerWidth - pad) left = window.innerWidth - rect.width - pad;
+    if (top + rect.height > window.innerHeight - pad) top = window.innerHeight - rect.height - pad;
+    if (left < pad) left = pad;
+    if (top < pad) top = pad;
+    layerCtxMenu.style.left = left + 'px';
+    layerCtxMenu.style.top = top + 'px';
+  }
+
+  function closeLayerContextMenu() {
+    layerCtxMenu.classList.remove('open');
+    layerCtxIndex = -1;
+  }
+
+  /**
+   * Bake the clip mask into the layer's pixels, then turn clipping off.
+   * After this, the layer looks the same with clipping disabled as it did while clipped
+   * (anything outside the base layer's alpha is permanently removed).
+   */
+  function applyClipping(index) {
+    const baseIdx = getClipBaseIndex(index);
+    if (baseIdx < 0) return;
+    const layer = layers[index];
+    const base = layers[baseIdx];
+    if (!layer || !base) return;
+
+    commitSelection(false);
+    pushHistory();
+
+    // destination-in: keep this layer only where the clip-base has alpha
+    layer.ctx.save();
+    layer.ctx.globalCompositeOperation = 'destination-in';
+    layer.ctx.globalAlpha = 1;
+    layer.ctx.drawImage(base.canvas, 0, 0);
+    layer.ctx.restore();
+    layer.ctx.globalCompositeOperation = 'source-over';
+
+    layer.clipped = false;
+    layer.clipBaseId = null;
+    markLayerDirtyByIndex(index);
+
+    if (activeLayerIndex === index) ctx = layer.ctx;
+    composite({ immediateThumbs: true });
+    renderLayerList();
+  }
+
+  layerCtxMenu.addEventListener('click', e => {
+    const btn = e.target.closest('button[data-action]');
+    if (!btn || btn.disabled) return;
+    const action = btn.dataset.action;
+    const idx = layerCtxIndex;
+    closeLayerContextMenu();
+    if (idx < 0 || idx >= layers.length) return;
+    if (action === 'merge-down') mergeLayerDown(idx);
+    else if (action === 'merge-up') mergeLayerUp(idx);
+    else if (action === 'apply-clip') applyClipping(idx);
+    else if (action === 'set-opacity') promptSetLayerOpacity(idx);
+  });
+
+  window.addEventListener('mousedown', e => {
+    if (layerCtxMenu.classList.contains('open') && !layerCtxMenu.contains(e.target)) {
+      closeLayerContextMenu();
+    }
+  });
+  window.addEventListener('blur', closeLayerContextMenu);
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeLayerContextMenu();
+  });
+
+  function promptSetLayerOpacity(index) {
+    const l = layers[index];
+    if (!l) return;
+    const current = Math.round(l.opacity * 100);
+    const input = prompt(`Opacity for “${l.name}” (0–100):`, String(current));
+    if (input === null) return;
+    const n = parseFloat(input);
+    if (isNaN(n)) return;
+    const pct = Math.max(0, Math.min(100, n));
+    if (Math.round(l.opacity * 100) === Math.round(pct)) return;
+    commitSelection(false);
+    pushHistory();
+    l.opacity = pct / 100;
+    composite({ immediateThumbs: true });
+    renderLayerList();
+    if (isFloating && index === activeLayerIndex) redrawOverlay();
+  }
+
+  function mergeLayerDown(i) {
+    if (i <= 0 || i >= layers.length) return;
+    commitSelection(false);
+    pushHistory();
+    const above = layers[i];
+    const below = layers[i - 1];
+    const sctx = ensureScratch(imgW, imgH);
+    sctx.clearRect(0, 0, imgW, imgH);
+    sctx.globalAlpha = below.opacity;
+    sctx.drawImage(below.canvas, 0, 0);
+    sctx.globalAlpha = above.opacity;
+    // honor clip of the upper layer against its base while merging
+    const clipBase = getClipBaseIndex(i);
+    if (clipBase >= 0) {
+      ensureClipMaskSize();
+      clipMaskCtx.clearRect(0, 0, imgW, imgH);
+      clipMaskCtx.globalCompositeOperation = 'source-over';
+      clipMaskCtx.globalAlpha = 1;
+      clipMaskCtx.drawImage(above.canvas, 0, 0);
+      clipMaskCtx.globalCompositeOperation = 'destination-in';
+      clipMaskCtx.drawImage(layers[clipBase].canvas, 0, 0);
+      clipMaskCtx.globalCompositeOperation = 'source-over';
+      sctx.drawImage(clipMaskCanvas, 0, 0);
+    } else {
+      sctx.drawImage(above.canvas, 0, 0);
+    }
+    sctx.globalAlpha = 1;
+    below.ctx.clearRect(0, 0, imgW, imgH);
+    below.ctx.globalAlpha = 1;
+    below.ctx.drawImage(scratchCanvas, 0, 0);
+    below.opacity = 1;
+    markLayerDirtyByIndex(i - 1);
+    layers.splice(i, 1);
+    if (activeLayerIndex === i) activeLayerIndex = i - 1;
+    else if (activeLayerIndex > i) activeLayerIndex -= 1;
+    sanitizeClips();
+    ctx = layers[activeLayerIndex].ctx;
+    composite({ immediateThumbs: true });
+    renderLayerList();
+  }
+
+  function mergeLayerUp(i) {
+    if (i < 0 || i >= layers.length - 1) return;
+    commitSelection(false);
+    pushHistory();
+    const below = layers[i];
+    const above = layers[i + 1];
+    const sctx = ensureScratch(imgW, imgH);
+    sctx.clearRect(0, 0, imgW, imgH);
+    sctx.globalAlpha = below.opacity;
+    sctx.drawImage(below.canvas, 0, 0);
+    sctx.globalAlpha = above.opacity;
+    const clipBase = getClipBaseIndex(i + 1);
+    if (clipBase >= 0) {
+      // clip base might be `below` (i) or something under it
+      ensureClipMaskSize();
+      clipMaskCtx.clearRect(0, 0, imgW, imgH);
+      clipMaskCtx.globalCompositeOperation = 'source-over';
+      clipMaskCtx.globalAlpha = 1;
+      clipMaskCtx.drawImage(above.canvas, 0, 0);
+      clipMaskCtx.globalCompositeOperation = 'destination-in';
+      // if clip base is the layer we're merging away, use scratch so far (below content)
+      if (clipBase === i) {
+        // mask against the below content already drawn into sctx… use below canvas instead
+        clipMaskCtx.drawImage(below.canvas, 0, 0);
+      } else {
+        clipMaskCtx.drawImage(layers[clipBase].canvas, 0, 0);
+      }
+      clipMaskCtx.globalCompositeOperation = 'source-over';
+      sctx.drawImage(clipMaskCanvas, 0, 0);
+    } else {
+      sctx.drawImage(above.canvas, 0, 0);
+    }
+    sctx.globalAlpha = 1;
+    above.ctx.clearRect(0, 0, imgW, imgH);
+    above.ctx.globalAlpha = 1;
+    above.ctx.drawImage(scratchCanvas, 0, 0);
+    above.opacity = 1;
+    markLayerDirtyByIndex(i + 1);
+    layers.splice(i, 1);
+    // `above` shifts down to index i
+    if (activeLayerIndex === i) activeLayerIndex = i;
+    else if (activeLayerIndex > i) activeLayerIndex -= 1;
+    sanitizeClips();
+    ctx = layers[activeLayerIndex].ctx;
+    composite({ immediateThumbs: true });
+    renderLayerList();
+  }
+
+  // ---------- layer drag-reorder ----------
+  const layerDrag = {
+    active: false,
+    fromIndex: -1,
+    toIndex: -1, // insertion index in array terms (where item will land)
+    startX: 0, startY: 0,
+    moved: false,
+    suppressClick: false,
+    row: null
+  };
+  const layerDragGhost = document.getElementById('layerDragGhost');
+
+  function beginLayerReorder(e, index, row) {
+    layerDrag.active = true;
+    layerDrag.fromIndex = index;
+    layerDrag.toIndex = index;
+    layerDrag.startX = e.clientX;
+    layerDrag.startY = e.clientY;
+    layerDrag.moved = false;
+    layerDrag.suppressClick = false;
+    layerDrag.row = row;
+    setActiveLayer(index);
+
+    const onMove = ev => {
+      if (!layerDrag.active) return;
+      const dx = ev.clientX - layerDrag.startX;
+      const dy = ev.clientY - layerDrag.startY;
+      if (!layerDrag.moved && (Math.abs(dx) > 4 || Math.abs(dy) > 4)) {
+        layerDrag.moved = true;
+        layerDrag.suppressClick = true;
+        row.classList.add('dragging');
+        // ghost
+        layerDragGhost.innerHTML = '';
+        const clone = row.cloneNode(true);
+        clone.style.margin = '0';
+        clone.classList.remove('dragging');
+        layerDragGhost.appendChild(clone);
+        layerDragGhost.style.display = 'block';
+        layerDragGhost.style.width = row.getBoundingClientRect().width + 'px';
+      }
+      if (!layerDrag.moved) return;
+      layerDragGhost.style.left = (ev.clientX + 12) + 'px';
+      layerDragGhost.style.top = (ev.clientY - 16) + 'px';
+      updateLayerDragTarget(ev.clientY);
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      row.classList.remove('dragging');
+      layerDragGhost.style.display = 'none';
+      layerDragGhost.innerHTML = '';
+      document.querySelectorAll('.layer-row').forEach(r => {
+        r.classList.remove('drag-over-top', 'drag-over-bottom');
+      });
+      if (layerDrag.active && layerDrag.moved) {
+        const from = layerDrag.fromIndex;
+        const to = layerDrag.toIndex; // desired final array index
+        if (to !== from && to >= 0 && to < layers.length) {
+          reorderLayer(from, to);
+        }
+      }
+      layerDrag.active = false;
+      // allow next click after a short delay so the mouseup click doesn't select oddly
+      setTimeout(() => { layerDrag.suppressClick = false; }, 0);
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }
+
+  /**
+   * Pick desired final array index from pointer Y.
+   * Layer list uses column-reverse: higher array index sits higher on screen.
+   */
+  function updateLayerDragTarget(clientY) {
+    const rows = Array.from(document.querySelectorAll('#layerList .layer-row'));
+    rows.forEach(r => r.classList.remove('drag-over-top', 'drag-over-bottom'));
+    if (!rows.length) return;
+
+    // visual order top → bottom on screen
+    const visual = rows
+      .map(r => ({ row: r, index: parseInt(r.dataset.index, 10), rect: r.getBoundingClientRect() }))
+      .sort((a, b) => a.rect.top - b.rect.top);
+
+    // rank 0 = top of stack (highest array index), rank length-1 = bottom (array 0)
+    let rank = visual.length - 1;
+    for (let v = 0; v < visual.length; v++) {
+      const mid = visual[v].rect.top + visual[v].rect.height / 2;
+      if (clientY < mid) {
+        rank = v;
+        break;
+      }
+    }
+
+    // highlight
+    if (rank <= 0) visual[0].row.classList.add('drag-over-top');
+    else if (rank >= visual.length - 1) visual[visual.length - 1].row.classList.add('drag-over-bottom');
+    else visual[rank].row.classList.add('drag-over-top');
+
+    // desired final array index: top rank → length-1, bottom rank → 0
+    layerDrag.toIndex = (layers.length - 1) - rank;
+  }
+
+  function reorderLayer(fromIndex, toIndex) {
+    if (fromIndex === toIndex) return;
+    if (fromIndex < 0 || fromIndex >= layers.length) return;
+    if (toIndex < 0 || toIndex >= layers.length) return;
+    commitSelection(false);
+    pushHistory();
+    const [item] = layers.splice(fromIndex, 1);
+    layers.splice(toIndex, 0, item);
+    activeLayerIndex = toIndex;
+    sanitizeClips();
+    ctx = layers[activeLayerIndex].ctx;
+    composite({ immediateThumbs: true });
+    renderLayerList();
+  }
+
+  // ---------- clip button hold-to-retarget ----------
+  const clipDrag = {
+    active: false,
+    fromIndex: -1,
+    targetIndex: -1,
+    startX: 0, startY: 0,
+    moved: false,
+    btn: null
+  };
+
+  function beginClipDrag(e, index, btn) {
+    clipDrag.active = true;
+    clipDrag.fromIndex = index;
+    clipDrag.targetIndex = -1;
+    clipDrag.startX = e.clientX;
+    clipDrag.startY = e.clientY;
+    clipDrag.moved = false;
+    clipDrag.btn = btn;
+    btn.classList.add('clip-dragging');
+
+    // highlight all valid bases (strictly below)
+    document.querySelectorAll('.layer-row').forEach(r => {
+      const ri = parseInt(r.dataset.index, 10);
+      if (ri < index) r.classList.add('clip-target-valid');
+    });
+
+    const onMove = ev => {
+      if (!clipDrag.active) return;
+      const dx = ev.clientX - clipDrag.startX;
+      const dy = ev.clientY - clipDrag.startY;
+      if (!clipDrag.moved && (Math.abs(dx) > 5 || Math.abs(dy) > 5)) {
+        clipDrag.moved = true;
+      }
+      document.querySelectorAll('.layer-row').forEach(r => r.classList.remove('clip-target-hover'));
+      if (!clipDrag.moved) return;
+      const el = document.elementFromPoint(ev.clientX, ev.clientY);
+      const row = el && el.closest ? el.closest('.layer-row') : null;
+      if (!row) { clipDrag.targetIndex = -1; return; }
+      const ti = parseInt(row.dataset.index, 10);
+      if (ti < index) {
+        clipDrag.targetIndex = ti;
+        row.classList.add('clip-target-hover');
+      } else {
+        clipDrag.targetIndex = -1;
+      }
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      btn.classList.remove('clip-dragging');
+      document.querySelectorAll('.layer-row').forEach(r => {
+        r.classList.remove('clip-target-valid', 'clip-target-hover');
+      });
+      if (!clipDrag.active) return;
+      const from = clipDrag.fromIndex;
+      const layer = layers[from];
+      if (!layer) { clipDrag.active = false; return; }
+
+      if (clipDrag.moved && clipDrag.targetIndex >= 0) {
+        // retarget clip to the chosen lower layer
+        commitSelection(false);
+        pushHistory();
+        layer.clipped = true;
+        layer.clipBaseId = layers[clipDrag.targetIndex].id;
+        composite({ immediateThumbs: true });
+        renderLayerList();
+      } else if (!clipDrag.moved) {
+        // simple click: toggle clip to immediate layer below
+        if (from > 0) {
+          commitSelection(false);
+          pushHistory();
+          if (layer.clipped) {
+            layer.clipped = false;
+            layer.clipBaseId = null;
+          } else {
+            layer.clipped = true;
+            layer.clipBaseId = layers[from - 1].id;
+          }
+          composite({ immediateThumbs: true });
+          renderLayerList();
+        }
+      }
+      clipDrag.active = false;
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
   }
 
   function escapeHtml(s) {
@@ -1151,7 +1958,11 @@
     c.width = imgW; c.height = imgH;
     const cx = c.getContext('2d', { willReadFrequently: true });
     cx.drawImage(src.canvas, 0, 0);
-    const nl = { id: 'l' + (layerIdCounter++), name: src.name + ' copy', canvas: c, ctx: cx, visible: true, opacity: src.opacity, clipped: src.clipped };
+    const nl = {
+      id: 'l' + (layerIdCounter++), name: src.name + ' copy', canvas: c, ctx: cx,
+      visible: true, opacity: src.opacity, clipped: src.clipped, clipBaseId: src.clipBaseId || null
+    };
+    dirtyLayerIds.add(nl.id);
     layers.splice(activeLayerIndex + 1, 0, nl);
     activeLayerIndex += 1;
     ctx = nl.ctx;
@@ -1166,6 +1977,7 @@
     layers.splice(i, 1);
     if (activeLayerIndex >= layers.length) activeLayerIndex = layers.length - 1;
     else if (i < activeLayerIndex) activeLayerIndex -= 1;
+    sanitizeClips();
     ctx = layers[activeLayerIndex].ctx;
     composite();
     renderLayerList();
@@ -1175,12 +1987,7 @@
     const i = activeLayerIndex;
     const j = i + dir;
     if (j < 0 || j >= layers.length) return;
-    commitSelection(false);
-    pushHistory();
-    const tmp = layers[i]; layers[i] = layers[j]; layers[j] = tmp;
-    activeLayerIndex = j;
-    composite();
-    renderLayerList();
+    reorderLayer(i, j);
   }
 
   document.getElementById('btnLayerAdd').addEventListener('click', addLayer);
@@ -1199,14 +2006,24 @@
 
   // ---------------- init canvas ----------------
   function setCanvasSize(w, h, fill) {
+    // Drop undo/redo bitmaps from the previous document before allocating a new one.
+    clearHistoryStacks();
+    if (compositeRaf) { cancelAnimationFrame(compositeRaf); compositeRaf = 0; }
+    if (thumbsRaf) { cancelAnimationFrame(thumbsRaf); thumbsRaf = 0; }
+    floatingCanvas = null;
+    isFloating = false;
+    selection = null;
+    doubleBackCanvas = null; doubleBackCtx = null;
+    doubleFrontCanvas = null; doubleFrontCtx = null;
     imgW = w; imgH = h;
     canvas.width = w; canvas.height = h;
     overlayCanvas.width = w; overlayCanvas.height = h;
+    clipMaskW = 0; clipMaskH = 0;
     layers = [createLayer('layer 1', w, h, fill === 'white' ? 'white' : null)];
     activeLayerIndex = 0;
     ctx = layers[0].ctx;
     layerNameCounter = 1;
-    composite();
+    composite({ immediateThumbs: true });
     renderLayerList();
     updateCanvasDisplaySize();
     updateDimsLabel();
@@ -1259,48 +2076,186 @@
     gridOverlay.appendChild(p);
   }
 
-  // ---------------- history (snapshots entire layer stack) ----------------
+  // ---------------- history (copy-on-write layer pixel buffers) ----------------
+  // Each history entry stores metadata for every layer, but pixel buffers are SHARED
+  // across entries until that layer is edited again. Painting one layer 20 times only
+  // duplicates that layer's pixels 20 times — other layers keep a single shared buffer.
+  //
+  // Previously every undo step deep-copied getImageData() for ALL layers (~26MB each at
+  // 2560²), so 20 steps × N layers ballooned into hundreds of MB instantly.
+
+  /** @type {Map<string, {data: Uint8ClampedArray, w: number, h: number, refs: number}>} */
+  const pixelBufferPool = new Map(); // latest shared buffer per layer id
+  /** Buffers retained for the current live document (COW baseline after undo/redo). */
+  let livePixelRetains = [];
+
+  function retainPixelBuf(buf) {
+    if (buf) buf.refs++;
+    return buf;
+  }
+
+  function releasePixelBuf(buf) {
+    if (!buf) return;
+    buf.refs--;
+    if (buf.refs <= 0) {
+      // Drop the huge typed array so GC can reclaim it.
+      buf.data = null;
+      // Evict from the COW pool if this was the live shared instance.
+      for (const [id, pooled] of pixelBufferPool) {
+        if (pooled === buf) pixelBufferPool.delete(id);
+      }
+    }
+  }
+
+  function releaseLivePixelRetains() {
+    for (let i = 0; i < livePixelRetains.length; i++) releasePixelBuf(livePixelRetains[i]);
+    livePixelRetains = [];
+  }
+
+  function disposeHistoryEntry(entry) {
+    if (!entry || !entry.layers) return;
+    for (let i = 0; i < entry.layers.length; i++) {
+      releasePixelBuf(entry.layers[i].pixels);
+      entry.layers[i].pixels = null;
+    }
+    entry.layers = null;
+  }
+
+  function clearHistoryStacks() {
+    while (history.length) disposeHistoryEntry(history.pop());
+    while (redoStack.length) disposeHistoryEntry(redoStack.pop());
+    releaseLivePixelRetains();
+    pixelBufferPool.clear();
+    dirtyLayerIds.clear();
+    updateHistoryButtons();
+  }
+
+  function captureLayerPixels(layer) {
+    // Fresh snapshot of this layer's pixels (only called when dirty).
+    const imgData = layer.ctx.getImageData(0, 0, imgW, imgH);
+    // Copy into a standalone buffer so later canvas edits don't mutate history.
+    const data = new Uint8ClampedArray(imgData.data);
+    return { data, w: imgW, h: imgH, refs: 0 };
+  }
+
   function snapshotState() {
-    return {
-      w: imgW, h: imgH, activeLayerIndex,
-      layers: layers.map(l => ({
-        id: l.id, name: l.name, visible: l.visible, opacity: l.opacity, clipped: l.clipped,
-        data: l.ctx.getImageData(0, 0, imgW, imgH)
-      }))
-    };
+    // Force full capture when dimensions changed or we have no prior pixels for a layer.
+    const layerSnaps = layers.map(l => {
+      let buf = pixelBufferPool.get(l.id);
+      const needsCapture = dirtyLayerIds.has(l.id) || !buf || !buf.data || buf.w !== imgW || buf.h !== imgH;
+      if (needsCapture) {
+        buf = captureLayerPixels(l);
+        pixelBufferPool.set(l.id, buf);
+      }
+      retainPixelBuf(buf);
+      return {
+        id: l.id,
+        name: l.name,
+        visible: l.visible,
+        opacity: l.opacity,
+        clipped: !!l.clipped,
+        clipBaseId: l.clipBaseId || null,
+        pixels: buf
+      };
+    });
+    dirtyLayerIds.clear();
+    return { w: imgW, h: imgH, activeLayerIndex, layers: layerSnaps };
+  }
+
+  function putPixelsOnLayer(layer, buf) {
+    if (!buf || !buf.data) return;
+    // ImageData requires a Uint8ClampedArray of the right size; copy so the shared
+    // history buffer is never detached / mutated by the canvas implementation.
+    const imgData = new ImageData(new Uint8ClampedArray(buf.data), buf.w, buf.h);
+    if (layer.canvas.width !== buf.w || layer.canvas.height !== buf.h) {
+      layer.canvas.width = buf.w;
+      layer.canvas.height = buf.h;
+    }
+    layer.ctx.putImageData(imgData, 0, 0);
   }
 
   function restoreState(state) {
     imgW = state.w; imgH = state.h;
+    // Drop retains from the document we're replacing.
+    releaseLivePixelRetains();
+    // Drop previous live canvas elements (eligible for GC once unreferenced).
     layers = state.layers.map(ld => {
       const c = document.createElement('canvas');
       c.width = imgW; c.height = imgH;
-      const cx = c.getContext('2d', { willReadFrequently: true });
-      cx.putImageData(ld.data, 0, 0);
-      return { id: ld.id, name: ld.name, visible: ld.visible, opacity: ld.opacity, clipped: !!ld.clipped, canvas: c, ctx: cx };
+      const cx = c.getContext('2d', { willReadFrequently: true, alpha: true });
+      const layer = {
+        id: ld.id, name: ld.name, visible: ld.visible, opacity: ld.opacity,
+        clipped: !!ld.clipped, clipBaseId: ld.clipBaseId || null, canvas: c, ctx: cx
+      };
+      putPixelsOnLayer(layer, ld.pixels);
+      // Live document holds a retain so COW baselines survive disposeHistoryEntry on the
+      // stack entry we just restored from.
+      if (ld.pixels && ld.pixels.data) {
+        retainPixelBuf(ld.pixels);
+        livePixelRetains.push(ld.pixels);
+        pixelBufferPool.set(ld.id, ld.pixels);
+      }
+      return layer;
     });
+    dirtyLayerIds.clear();
     activeLayerIndex = Math.min(state.activeLayerIndex, layers.length - 1);
-    ctx = layers[activeLayerIndex].ctx;
+    if (activeLayerIndex < 0) activeLayerIndex = 0;
+    ctx = layers[activeLayerIndex] ? layers[activeLayerIndex].ctx : null;
     canvas.width = imgW; canvas.height = imgH;
     overlayCanvas.width = imgW; overlayCanvas.height = imgH;
-    composite();
+    clipMaskW = 0; clipMaskH = 0; // force clip mask resize on next use
+    composite({ immediateThumbs: true });
     renderLayerList();
+  }
+
+  function syncLiveRetainsFromPool() {
+    // After a snapshot, the pool holds the COW baseline for each layer. Keep exactly
+    // one live retain per pooled buffer so undo/dispose can free unused versions.
+    releaseLivePixelRetains();
+    const seen = new Set();
+    for (let i = 0; i < layers.length; i++) {
+      const buf = pixelBufferPool.get(layers[i].id);
+      if (!buf || !buf.data || seen.has(buf)) continue;
+      seen.add(buf);
+      retainPixelBuf(buf);
+      livePixelRetains.push(buf);
+    }
   }
 
   function pushHistory() {
     try {
-      history.push(snapshotState());
-      if (history.length > MAX_HISTORY) history.shift();
-      redoStack.length = 0;
+      // Ensure any in-flight coalesced draw is committed before we snapshot.
+      if (compositeRaf) flushComposite();
+      const snap = snapshotState();
+      history.push(snap);
+      while (history.length > MAX_HISTORY) {
+        disposeHistoryEntry(history.shift());
+      }
+      // New branch invalidates redo; free those buffers immediately.
+      while (redoStack.length) disposeHistoryEntry(redoStack.pop());
+      syncLiveRetainsFromPool();
       updateHistoryButtons();
-    } catch (e) { /* ignore */ }
+      // Any undoable edit means the document differs from the last autosave.
+      if (typeof markDocumentDirty === 'function') markDocumentDirty();
+      else documentDirty = true;
+    } catch (e) {
+      console.warn('pushHistory failed', e);
+    }
   }
 
   function undo() {
     commitSelection(false);
     if (history.length === 0) return;
+    // Capture current doc for redo (COW — only dirty layers allocate new pixel buffers).
+    markAllDirty();
     redoStack.push(snapshotState());
-    restoreState(history.pop());
+    while (redoStack.length > MAX_HISTORY) disposeHistoryEntry(redoStack.shift());
+
+    const prev = history.pop();
+    restoreState(prev);
+    // Entry is no longer in a stack; release its retains. Buffers still referenced by
+    // other history/redo entries (or still pointed at by the pool for COW) stay alive.
+    disposeHistoryEntry(prev);
     updateCanvasDisplaySize();
     updateDimsLabel();
     updateHistoryButtons();
@@ -1309,8 +2264,12 @@
   function redo() {
     commitSelection(false);
     if (redoStack.length === 0) return;
+    markAllDirty();
     history.push(snapshotState());
-    restoreState(redoStack.pop());
+    while (history.length > MAX_HISTORY) disposeHistoryEntry(history.shift());
+    const next = redoStack.pop();
+    restoreState(next);
+    disposeHistoryEntry(next);
     updateCanvasDisplaySize();
     updateDimsLabel();
     updateHistoryButtons();
@@ -1332,16 +2291,36 @@
     return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
   }
   function setColor(hex) {
+    hex = normalizeHex(hex);
+    if (!hex) return;
     const rgb = hexToRgb(hex);
     currentColor = { r: rgb.r, g: rgb.g, b: rgb.b, a: 255 };
     document.getElementById('colorPicker').value = hex;
     document.getElementById('hexInput').value = hex;
+    if (customPickerOpen && customPickerTarget && customPickerTarget.id === 'colorPicker') {
+      syncCustomPickerFromHex(hex, false);
+    }
   }
   function setSecondaryColor(hex) {
+    hex = normalizeHex(hex);
+    if (!hex) return;
     const rgb = hexToRgb(hex);
     secondaryColor = { r: rgb.r, g: rgb.g, b: rgb.b, a: 255 };
     document.getElementById('secondaryColorPicker').value = hex;
     document.getElementById('secondaryHexInput').value = hex;
+    if (customPickerOpen && customPickerTarget && customPickerTarget.id === 'secondaryColorPicker') {
+      syncCustomPickerFromHex(hex, false);
+    }
+  }
+  function normalizeHex(hex) {
+    if (!hex) return null;
+    let v = String(hex).trim();
+    if (!v.startsWith('#')) v = '#' + v;
+    if (/^#([0-9a-fA-F]{3})$/.test(v)) {
+      v = '#' + v[1] + v[1] + v[2] + v[2] + v[3] + v[3];
+    }
+    if (!/^#([0-9a-fA-F]{6})$/.test(v)) return null;
+    return v.toLowerCase();
   }
   const defaultSwatches = ['#b39ddb', '#ffffff', '#000000', '#e08a8a', '#8ac6e0', '#a8d8b9', '#f0d18a', '#8b899a'];
   function buildSwatches() {
@@ -1357,18 +2336,352 @@
     });
   }
 
+  // ---------------- custom colour picker + settings ----------------
+  const LS_CUSTOM_PICKER = 'imagers.settings.customColorPicker';
+  let useCustomColorPicker = true;
+  try {
+    const pref = localStorage.getItem(LS_CUSTOM_PICKER);
+    if (pref === '0') useCustomColorPicker = false;
+    else if (pref === '1') useCustomColorPicker = true;
+  } catch (_) {}
+
+  // Eyedropper tool: remember prior tool; by default switch back after one pick.
+  let lastToolBeforeEyedropper = 'brush';
+  let stayOnEyedropper = false;
+  try {
+    if (localStorage.getItem('imagers.settings.stayEyedropper') === '1') stayOnEyedropper = true;
+  } catch (_) {}
+
+  const ccpEl = document.getElementById('customColorPicker');
+  const ccpSv = document.getElementById('ccpSv');
+  const ccpHue = document.getElementById('ccpHue');
+  const ccpSvCursor = document.getElementById('ccpSvCursor');
+  const ccpHueCursor = document.getElementById('ccpHueCursor');
+  const ccpPreview = document.getElementById('ccpPreview');
+  const ccpHex = document.getElementById('ccpHex');
+  const ccpR = document.getElementById('ccpR');
+  const ccpG = document.getElementById('ccpG');
+  const ccpB = document.getElementById('ccpB');
+  const settingsPopover = document.getElementById('settingsPopover');
+  const btnSettings = document.getElementById('btnSettings');
+  const settingCustomPicker = document.getElementById('settingCustomPicker');
+
+  let customPickerOpen = false;
+  let customPickerTarget = null; // input[type=color] being edited
+  let customPickerHexPair = null; // optional linked hex text input
+  let ccpH = 0, ccpS = 0, ccpV = 1; // HSV state
+  let ccpDragging = null; // 'sv' | 'hue' | null
+  let ccpSuppressApply = false;
+
+  function rgbToHsv(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    const d = max - min;
+    let h = 0;
+    if (d !== 0) {
+      if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+      else if (max === g) h = ((b - r) / d + 2) / 6;
+      else h = ((r - g) / d + 4) / 6;
+    }
+    const s = max === 0 ? 0 : d / max;
+    return { h: h * 360, s, v: max };
+  }
+  function hsvToRgb(h, s, v) {
+    h = ((h % 360) + 360) % 360;
+    const c = v * s;
+    const x = c * (1 - Math.abs((h / 60) % 2 - 1));
+    const m = v - c;
+    let rp = 0, gp = 0, bp = 0;
+    if (h < 60) { rp = c; gp = x; }
+    else if (h < 120) { rp = x; gp = c; }
+    else if (h < 180) { gp = c; bp = x; }
+    else if (h < 240) { gp = x; bp = c; }
+    else if (h < 300) { rp = x; bp = c; }
+    else { rp = c; bp = x; }
+    return {
+      r: Math.round((rp + m) * 255),
+      g: Math.round((gp + m) * 255),
+      b: Math.round((bp + m) * 255)
+    };
+  }
+  function hueToCss(h) {
+    const { r, g, b } = hsvToRgb(h, 1, 1);
+    return `rgb(${r},${g},${b})`;
+  }
+
+  function applyCustomPickerSetting() {
+    useCustomColorPicker = !!settingCustomPicker.checked;
+    try { localStorage.setItem(LS_CUSTOM_PICKER, useCustomColorPicker ? '1' : '0'); } catch (_) {}
+    if (!useCustomColorPicker) closeCustomColorPicker();
+  }
+  if (settingCustomPicker) {
+    settingCustomPicker.checked = useCustomColorPicker;
+    settingCustomPicker.addEventListener('change', applyCustomPickerSetting);
+  }
+  const settingStayEyedropper = document.getElementById('settingStayEyedropper');
+  if (settingStayEyedropper) {
+    settingStayEyedropper.checked = stayOnEyedropper;
+    settingStayEyedropper.addEventListener('change', () => {
+      stayOnEyedropper = !!settingStayEyedropper.checked;
+      try { localStorage.setItem('imagers.settings.stayEyedropper', stayOnEyedropper ? '1' : '0'); } catch (_) {}
+    });
+  }
+  if (btnSettings) {
+    btnSettings.addEventListener('click', e => {
+      e.stopPropagation();
+      settingsPopover.classList.toggle('open');
+      if (settingsPopover.classList.contains('open')) closeCustomColorPicker();
+    });
+  }
+  if (settingsPopover) {
+    settingsPopover.addEventListener('click', e => e.stopPropagation());
+  }
+  window.addEventListener('mousedown', e => {
+    if (settingsPopover && settingsPopover.classList.contains('open') &&
+        !settingsPopover.contains(e.target) && e.target !== btnSettings) {
+      settingsPopover.classList.remove('open');
+    }
+    if (customPickerOpen && ccpEl && !ccpEl.contains(e.target)) {
+      // Re-open handled by the color-input intercept; close when clicking elsewhere.
+      if (!(e.target && e.target.matches && e.target.matches('input[type="color"]'))) {
+        closeCustomColorPicker();
+      }
+    }
+  });
+
+  function findLinkedHexInput(colorInput) {
+    if (!colorInput || !colorInput.id) return null;
+    const map = {
+      colorPicker: 'hexInput',
+      secondaryColorPicker: 'secondaryHexInput',
+      keyColorPicker: 'keyColorHex',
+      fromColorPicker: 'fromColorHex',
+      toColorPicker: 'toColorHex',
+      outlineTargetPicker: 'outlineTargetHex',
+      outlineColorPicker: 'outlineColorHex'
+    };
+    const hexId = map[colorInput.id];
+    return hexId ? document.getElementById(hexId) : null;
+  }
+
+  function applyPickedColor(hex, fromUi) {
+    hex = normalizeHex(hex);
+    if (!hex || !customPickerTarget) return;
+    customPickerTarget.value = hex;
+    if (customPickerHexPair) customPickerHexPair.value = hex;
+
+    // Route through known setters so app state stays in sync
+    if (customPickerTarget.id === 'colorPicker') setColor(hex);
+    else if (customPickerTarget.id === 'secondaryColorPicker') setSecondaryColor(hex);
+    else {
+      // Generic color inputs (modals): fire input so existing listeners refresh previews
+      customPickerTarget.dispatchEvent(new Event('input', { bubbles: true }));
+      customPickerTarget.dispatchEvent(new Event('change', { bubbles: true }));
+      if (customPickerHexPair) {
+        customPickerHexPair.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+    if (fromUi) syncCustomPickerFromHex(hex, false);
+  }
+
+  function syncCustomPickerFromHex(hex, moveCursorsOnly) {
+    hex = normalizeHex(hex);
+    if (!hex) return;
+    const rgb = hexToRgb(hex);
+    const hsv = rgbToHsv(rgb.r, rgb.g, rgb.b);
+    ccpH = hsv.h; ccpS = hsv.s; ccpV = hsv.v;
+    updateCustomPickerUi(!moveCursorsOnly);
+  }
+
+  function updateCustomPickerUi(updateFields) {
+    // SV background: pure hue + white/black overlays
+    ccpSv.style.background =
+      `linear-gradient(to top, #000, transparent),` +
+      `linear-gradient(to right, #fff, ${hueToCss(ccpH)})`;
+
+    const svW = ccpSv.clientWidth || 180;
+    const svH = ccpSv.clientHeight || 140;
+    ccpSvCursor.style.left = (ccpS * svW) + 'px';
+    ccpSvCursor.style.top = ((1 - ccpV) * svH) + 'px';
+
+    const hueH = ccpHue.clientHeight || 140;
+    ccpHueCursor.style.top = ((ccpH / 360) * hueH) + 'px';
+
+    const rgb = hsvToRgb(ccpH, ccpS, ccpV);
+    const hex = rgbToHex(rgb.r, rgb.g, rgb.b);
+    ccpPreview.style.background = hex;
+
+    if (updateFields !== false) {
+      ccpSuppressApply = true;
+      if (document.activeElement !== ccpHex) ccpHex.value = hex;
+      if (document.activeElement !== ccpR) ccpR.value = rgb.r;
+      if (document.activeElement !== ccpG) ccpG.value = rgb.g;
+      if (document.activeElement !== ccpB) ccpB.value = rgb.b;
+      ccpSuppressApply = false;
+    }
+  }
+
+  function commitCustomPickerColor() {
+    const rgb = hsvToRgb(ccpH, ccpS, ccpV);
+    applyPickedColor(rgbToHex(rgb.r, rgb.g, rgb.b), false);
+    updateCustomPickerUi(true);
+  }
+
+  function openCustomColorPicker(colorInput, anchorEvent) {
+    if (!colorInput) return;
+    customPickerTarget = colorInput;
+    customPickerHexPair = findLinkedHexInput(colorInput);
+    const hex = normalizeHex(colorInput.value) || '#ffffff';
+    syncCustomPickerFromHex(hex, false);
+    customPickerOpen = true;
+    ccpEl.classList.add('open');
+    settingsPopover && settingsPopover.classList.remove('open');
+
+    // Position near the input
+    const rect = colorInput.getBoundingClientRect();
+    const pad = 8;
+    let left = rect.left;
+    let top = rect.bottom + 6;
+    // measure after open
+    const pr = ccpEl.getBoundingClientRect();
+    if (left + pr.width > window.innerWidth - pad) left = window.innerWidth - pr.width - pad;
+    if (top + pr.height > window.innerHeight - pad) top = rect.top - pr.height - 6;
+    if (left < pad) left = pad;
+    if (top < pad) top = pad;
+    ccpEl.style.left = left + 'px';
+    ccpEl.style.top = top + 'px';
+    updateCustomPickerUi(true);
+  }
+
+  function closeCustomColorPicker() {
+    customPickerOpen = false;
+    customPickerTarget = null;
+    customPickerHexPair = null;
+    ccpDragging = null;
+    if (ccpEl) ccpEl.classList.remove('open');
+  }
+
+  // Intercept native color inputs when custom picker is enabled
+  document.addEventListener('mousedown', e => {
+    if (!useCustomColorPicker) return;
+    const t = e.target;
+    if (!t || t.type !== 'color') return;
+    // Allow middle/right as normal
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openCustomColorPicker(t, e);
+  }, true);
+  document.addEventListener('click', e => {
+    if (!useCustomColorPicker) return;
+    const t = e.target;
+    if (!t || t.type !== 'color') return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+
+  function svFromEvent(e) {
+    const rect = ccpSv.getBoundingClientRect();
+    const { clientX, clientY } = getEventClientXY(e);
+    const x = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const y = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+    ccpS = x;
+    ccpV = 1 - y;
+    commitCustomPickerColor();
+  }
+  function hueFromEvent(e) {
+    const rect = ccpHue.getBoundingClientRect();
+    const { clientY } = getEventClientXY(e);
+    const y = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+    ccpH = y * 360;
+    commitCustomPickerColor();
+  }
+
+  ccpSv.addEventListener('mousedown', e => {
+    e.preventDefault();
+    ccpDragging = 'sv';
+    svFromEvent(e);
+  });
+  ccpHue.addEventListener('mousedown', e => {
+    e.preventDefault();
+    ccpDragging = 'hue';
+    hueFromEvent(e);
+  });
+  window.addEventListener('mousemove', e => {
+    if (!ccpDragging) return;
+    if (ccpDragging === 'sv') svFromEvent(e);
+    else if (ccpDragging === 'hue') hueFromEvent(e);
+  });
+  window.addEventListener('mouseup', () => { ccpDragging = null; });
+
+  ccpHex.addEventListener('change', () => {
+    if (ccpSuppressApply) return;
+    const hex = normalizeHex(ccpHex.value);
+    if (!hex) { updateCustomPickerUi(true); return; }
+    syncCustomPickerFromHex(hex, false);
+    applyPickedColor(hex, false);
+  });
+  ccpHex.addEventListener('keydown', e => {
+    e.stopPropagation();
+    if (e.key === 'Enter') ccpHex.blur();
+  });
+  function onRgbFieldChange() {
+    if (ccpSuppressApply) return;
+    const r = Math.max(0, Math.min(255, parseInt(ccpR.value, 10) || 0));
+    const g = Math.max(0, Math.min(255, parseInt(ccpG.value, 10) || 0));
+    const b = Math.max(0, Math.min(255, parseInt(ccpB.value, 10) || 0));
+    const hex = rgbToHex(r, g, b);
+    syncCustomPickerFromHex(hex, false);
+    applyPickedColor(hex, false);
+  }
+  [ccpR, ccpG, ccpB].forEach(inp => {
+    inp.addEventListener('change', onRgbFieldChange);
+    inp.addEventListener('input', onRgbFieldChange);
+    inp.addEventListener('keydown', e => e.stopPropagation());
+  });
+  ccpEl.addEventListener('mousedown', e => e.stopPropagation());
+  ccpEl.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeCustomColorPicker();
+  });
+
   // ---------------- coordinate mapping ----------------
-  function getPixelCoords(e) {
-    const rect = canvas.getBoundingClientRect();
+  function getEventClientXY(e) {
     let clientX, clientY;
     if (e && e.touches && e.touches.length) { clientX = e.touches[0].clientX; clientY = e.touches[0].clientY; }
     else if (e && e.changedTouches && e.changedTouches.length) { clientX = e.changedTouches[0].clientX; clientY = e.changedTouches[0].clientY; }
     else { clientX = e ? e.clientX : 0; clientY = e ? e.clientY : 0; }
+    return { clientX, clientY };
+  }
+  function getPixelCoords(e) {
+    const rect = canvas.getBoundingClientRect();
+    const { clientX, clientY } = getEventClientXY(e);
     const x = Math.floor((clientX - rect.left) / zoom);
     const y = Math.floor((clientY - rect.top) / zoom);
     return { x, y };
   }
+  /** Sub-pixel image coords (for smooth rotation / transforms). */
+  function getImageCoordsFloat(e) {
+    const rect = canvas.getBoundingClientRect();
+    const { clientX, clientY } = getEventClientXY(e);
+    return {
+      x: (clientX - rect.left) / zoom,
+      y: (clientY - rect.top) / zoom
+    };
+  }
+  function clientToImageFloat(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (clientX - rect.left) / zoom,
+      y: (clientY - rect.top) / zoom
+    };
+  }
   function inBounds(x, y) { return x >= 0 && y >= 0 && x < imgW && y < imgH; }
+  function clampToCanvas(x, y) {
+    return {
+      x: Math.max(0, Math.min(imgW - 1, x)),
+      y: Math.max(0, Math.min(imgH - 1, y))
+    };
+  }
 
   // ---------------- drawing (operates on active layer via `ctx`) ----------------
   function stampSquareAt(x, y, erase) {
@@ -1452,13 +2765,25 @@
     if (doubleBackCanvas) overlayCtx.drawImage(doubleBackCanvas, 0, 0);
     if (doubleFrontCanvas) overlayCtx.drawImage(doubleFrontCanvas, 0, 0);
   }
+  function ensureDoubleBuffers() {
+    // Reuse full-document stroke buffers instead of allocating 2×imgW×imgH every stroke.
+    if (!doubleBackCanvas || doubleBackCanvas.width !== imgW || doubleBackCanvas.height !== imgH) {
+      doubleBackCanvas = document.createElement('canvas');
+      doubleBackCanvas.width = imgW; doubleBackCanvas.height = imgH;
+      doubleBackCtx = doubleBackCanvas.getContext('2d', { willReadFrequently: false });
+    } else {
+      doubleBackCtx.clearRect(0, 0, imgW, imgH);
+    }
+    if (!doubleFrontCanvas || doubleFrontCanvas.width !== imgW || doubleFrontCanvas.height !== imgH) {
+      doubleFrontCanvas = document.createElement('canvas');
+      doubleFrontCanvas.width = imgW; doubleFrontCanvas.height = imgH;
+      doubleFrontCtx = doubleFrontCanvas.getContext('2d', { willReadFrequently: false });
+    } else {
+      doubleFrontCtx.clearRect(0, 0, imgW, imgH);
+    }
+  }
   function beginDoubleStroke(x, y) {
-    doubleBackCanvas = document.createElement('canvas');
-    doubleBackCanvas.width = imgW; doubleBackCanvas.height = imgH;
-    doubleBackCtx = doubleBackCanvas.getContext('2d');
-    doubleFrontCanvas = document.createElement('canvas');
-    doubleFrontCanvas.width = imgW; doubleFrontCanvas.height = imgH;
-    doubleFrontCtx = doubleFrontCanvas.getContext('2d');
+    ensureDoubleBuffers();
     const frontR = brushSize / 2, backR = frontR + outlineExtra;
     stampCircleOn(doubleBackCtx, x, y, backR, secondaryColor);
     stampCircleOn(doubleFrontCtx, x, y, frontR, currentColor);
@@ -1477,25 +2802,38 @@
       ctx.drawImage(doubleBackCanvas, 0, 0);
       ctx.drawImage(doubleFrontCanvas, 0, 0);
     });
-    composite();
+    flushComposite();
     overlayCtx.clearRect(0, 0, imgW, imgH);
-    doubleBackCanvas = null; doubleBackCtx = null;
-    doubleFrontCanvas = null; doubleFrontCtx = null;
+    // Keep buffers allocated for reuse; just clear for next stroke.
+    if (doubleBackCtx) doubleBackCtx.clearRect(0, 0, imgW, imgH);
+    if (doubleFrontCtx) doubleFrontCtx.clearRect(0, 0, imgW, imgH);
   }
 
   // ---- shape tool ----
-  function constrainShapeBounds(x0, y0, x1, y1, shiftKey) {
-    if (!shiftKey) return { x0, y0, x1, y1 };
-    let dx = x1 - x0, dy = y1 - y0;
-    if (shapeType === 'line') {
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
-      dx = Math.cos(angle) * dist; dy = Math.sin(angle) * dist;
+  function constrainShapeBounds(x0, y0, x1, y1, shiftKey, altKey) {
+    let b;
+    if (!shiftKey) {
+      b = { x0, y0, x1, y1 };
     } else {
-      const s = Math.max(Math.abs(dx), Math.abs(dy));
-      dx = (dx < 0 ? -1 : 1) * s; dy = (dy < 0 ? -1 : 1) * s;
+      let dx = x1 - x0, dy = y1 - y0;
+      if (shapeType === 'line') {
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+        dx = Math.cos(angle) * dist; dy = Math.sin(angle) * dist;
+      } else {
+        const s = Math.max(Math.abs(dx), Math.abs(dy));
+        dx = (dx < 0 ? -1 : 1) * s; dy = (dy < 0 ? -1 : 1) * s;
+      }
+      b = { x0, y0, x1: x0 + dx, y1: y0 + dy };
     }
-    return { x0, y0, x1: x0 + dx, y1: y0 + dy };
+    // Alt: keep the whole shape inside the canvas (clamp both endpoints).
+    if (altKey) {
+      b.x0 = Math.max(0, Math.min(imgW, b.x0));
+      b.y0 = Math.max(0, Math.min(imgH, b.y0));
+      b.x1 = Math.max(0, Math.min(imgW, b.x1));
+      b.y1 = Math.max(0, Math.min(imgH, b.y1));
+    }
+    return b;
   }
 
   function drawShapeOn(targetCtx, x0, y0, x1, y1) {
@@ -1528,18 +2866,18 @@
     targetCtx.restore();
   }
 
-  function renderShapePreview(x1, y1, shiftKey) {
+  function renderShapePreview(x1, y1, shiftKey, altKey) {
     if (!shapeDragStart) return;
-    const b = constrainShapeBounds(shapeDragStart.x, shapeDragStart.y, x1, y1, shiftKey);
+    const b = constrainShapeBounds(shapeDragStart.x, shapeDragStart.y, x1, y1, shiftKey, altKey);
     overlayCtx.clearRect(0, 0, imgW, imgH);
     drawShapeOn(overlayCtx, b.x0, b.y0, b.x1, b.y1);
   }
 
-  function finishShape(x1, y1, shiftKey) {
+  function finishShape(x1, y1, shiftKey, altKey) {
     if (!shapeDragStart) return;
-    const b = constrainShapeBounds(shapeDragStart.x, shapeDragStart.y, x1, y1, shiftKey);
+    const b = constrainShapeBounds(shapeDragStart.x, shapeDragStart.y, x1, y1, shiftKey, altKey);
     forEachTargetLayer(() => drawShapeOn(ctx, b.x0, b.y0, b.x1, b.y1));
-    composite();
+    flushComposite();
     overlayCtx.clearRect(0, 0, imgW, imgH);
     shapeDragStart = null;
   }
@@ -1620,30 +2958,118 @@
     const d = compCtx.getImageData(x, y, 1, 1).data;
     const hex = rgbToHex(d[0], d[1], d[2]);
     setColor(hex);
+    // Default: return to previous tool after one sample (unless setting keeps eyedropper).
+    if (!stayOnEyedropper) {
+      const back = lastToolBeforeEyedropper && lastToolBeforeEyedropper !== 'eyedropper'
+        ? lastToolBeforeEyedropper
+        : 'brush';
+      selectToolUI(back);
+    }
   }
 
   // ================= SELECTION SYSTEM (operates on active layer) =================
+  // selection = { x, y, w, h, rotation }  — rotation in degrees around center
+
+  function normalizeDeg(deg) {
+    // Keep in (-180, 180] for readable display
+    let d = deg % 360;
+    if (d > 180) d -= 360;
+    if (d <= -180) d += 360;
+    return d;
+  }
+  function formatDeg(deg) {
+    const d = normalizeDeg(deg);
+    // show tenths when free-rotating; whole numbers when on a clean value
+    const rounded = Math.round(d * 10) / 10;
+    return (Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)) + '°';
+  }
+  function snapDeg45(deg) {
+    return Math.round(deg / 45) * 45;
+  }
+
+  function selectionCenter() {
+    return {
+      cx: selection.x + selection.w / 2,
+      cy: selection.y + selection.h / 2
+    };
+  }
+
+  /** Draw floating selection (optionally rotated) onto a 2d context at image space. */
+  function drawFloatingTo(targetCtx) {
+    if (!selection || !floatingCanvas) return;
+    const w = selection.w, h = selection.h;
+    const rot = selection.rotation || 0;
+    targetCtx.imageSmoothingEnabled = false;
+    if (!rot) {
+      targetCtx.drawImage(floatingCanvas, 0, 0, floatingCanvas.width, floatingCanvas.height,
+        selection.x, selection.y, w, h);
+      return;
+    }
+    const { cx, cy } = selectionCenter();
+    targetCtx.save();
+    targetCtx.translate(cx, cy);
+    targetCtx.rotate(rot * Math.PI / 180);
+    targetCtx.drawImage(floatingCanvas, 0, 0, floatingCanvas.width, floatingCanvas.height,
+      -w / 2, -h / 2, w, h);
+    targetCtx.restore();
+  }
 
   function updateSelectionBoxStyle() {
-    if (!selection) { selectionBoxEl.style.display = 'none'; return; }
+    if (!selection) {
+      selectionBoxEl.style.display = 'none';
+      selectionBoxEl.classList.remove('rotating');
+      return;
+    }
     selectionBoxEl.style.display = 'block';
     selectionBoxEl.style.left = (selection.x * zoom) + 'px';
     selectionBoxEl.style.top = (selection.y * zoom) + 'px';
     selectionBoxEl.style.width = (selection.w * zoom) + 'px';
     selectionBoxEl.style.height = (selection.h * zoom) + 'px';
+    const rot = selection.rotation || 0;
+    selectionBoxEl.style.transform = rot ? `rotate(${rot}deg)` : '';
+    selectionBoxEl.style.transformOrigin = 'center center';
+    syncRotationInput(rot);
+  }
+
+  function syncRotationInput(deg) {
+    const input = document.getElementById('selRotationInput');
+    if (!input) return;
+    if (document.activeElement === input) return; // don't fight typing
+    const d = normalizeDeg(deg || 0);
+    const rounded = Math.round(d * 10) / 10;
+    input.value = String(rounded);
+    const label = document.getElementById('selRotateLabel');
+    if (label) label.textContent = formatDeg(d);
+  }
+
+  function setSelectionRotation(deg, opts) {
+    if (!selection) return;
+    const snap = opts && opts.snap;
+    let d = snap ? snapDeg45(deg) : deg;
+    d = normalizeDeg(d);
+    if ((selection.rotation || 0) === d) {
+      syncRotationInput(d);
+      return;
+    }
+    liftSelectionContent();
+    selection.rotation = d;
+    updateSelectionBoxStyle();
+    redrawOverlay();
+    const label = document.getElementById('selRotateLabel');
+    if (label) label.textContent = formatDeg(d);
   }
 
   function redrawOverlay() {
     overlayCtx.clearRect(0, 0, imgW, imgH);
     if (selection && isFloating && floatingCanvas) {
-      overlayCtx.imageSmoothingEnabled = false;
       const activeLayer = layers[activeLayerIndex];
       overlayCtx.globalAlpha = activeLayer ? activeLayer.opacity : 1;
-      overlayCtx.drawImage(floatingCanvas, 0, 0, floatingCanvas.width, floatingCanvas.height, selection.x, selection.y, selection.w, selection.h);
+      drawFloatingTo(overlayCtx);
       overlayCtx.globalAlpha = 1;
-      if (activeLayer && activeLayer.clipped && activeLayerIndex > 0) {
+      const clipBase = getClipBaseIndex(activeLayerIndex);
+      if (activeLayer && clipBase >= 0) {
         overlayCtx.globalCompositeOperation = 'destination-in';
-        overlayCtx.drawImage(layers[activeLayerIndex - 1].canvas, 0, 0);
+        overlayCtx.drawImage(layers[clipBase].canvas, 0, 0);
         overlayCtx.globalCompositeOperation = 'source-over';
       }
     }
@@ -1654,9 +3080,11 @@
     document.getElementById('btnDeselect').disabled = !active;
     document.getElementById('selectGroup').style.display = active ? 'block' : 'none';
     document.getElementById('selectionHint').style.display = active ? 'inline' : 'none';
+    if (active) syncRotationInput(selection.rotation || 0);
   }
 
   function showSelection(sel) {
+    if (sel && sel.rotation == null) sel.rotation = 0;
     selection = sel;
     updateSelectionBoxStyle();
     refreshSelectionUI();
@@ -1664,6 +3092,8 @@
 
   function hideSelectionUI() {
     selectionBoxEl.style.display = 'none';
+    selectionBoxEl.classList.remove('rotating');
+    selectionBoxEl.style.transform = '';
     refreshSelectionUI();
   }
 
@@ -1672,15 +3102,20 @@
     if (!historyPushedForSelection) { pushHistory(); historyPushedForSelection = true; }
     const sx = Math.round(selection.x), sy = Math.round(selection.y);
     const sw = Math.round(selection.w), sh = Math.round(selection.h);
-    const tmp = document.createElement('canvas');
-    tmp.width = Math.max(1, sw);
-    tmp.height = Math.max(1, sh);
+    // Reuse floating canvas when size matches to avoid alloc churn while dragging.
+    if (!floatingCanvas || floatingCanvas.width !== Math.max(1, sw) || floatingCanvas.height !== Math.max(1, sh)) {
+      floatingCanvas = document.createElement('canvas');
+      floatingCanvas.width = Math.max(1, sw);
+      floatingCanvas.height = Math.max(1, sh);
+    }
+    const fctx = floatingCanvas.getContext('2d', { willReadFrequently: false });
+    fctx.clearRect(0, 0, floatingCanvas.width, floatingCanvas.height);
     // lift from the ACTIVE LAYER only (not the merged composite)
-    tmp.getContext('2d').drawImage(layers[activeLayerIndex].canvas, sx, sy, sw, sh, 0, 0, sw, sh);
-    floatingCanvas = tmp;
+    fctx.drawImage(layers[activeLayerIndex].canvas, sx, sy, sw, sh, 0, 0, sw, sh);
+    markActiveDirty();
     ctx.clearRect(sx, sy, sw, sh);
     isFloating = true;
-    composite();
+    composite({ immediateThumbs: true });
     redrawOverlay();
   }
 
@@ -1688,12 +3123,17 @@
     if (!selection) return;
     if (isFloating && floatingCanvas && !discard) {
       if (!historyPushedForSelection) { pushHistory(); historyPushedForSelection = true; }
+      markActiveDirty();
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(floatingCanvas, 0, 0, floatingCanvas.width, floatingCanvas.height,
-        Math.round(selection.x), Math.round(selection.y), Math.round(selection.w), Math.round(selection.h));
-      composite();
+      drawFloatingTo(ctx);
+      composite({ immediateThumbs: true });
     }
     selection = null;
+    // Drop floating bitmap so GC can reclaim selection-sized pixel memory.
+    if (floatingCanvas) {
+      floatingCanvas.width = 0;
+      floatingCanvas.height = 0;
+    }
     floatingCanvas = null;
     isFloating = false;
     historyPushedForSelection = false;
@@ -1704,7 +3144,7 @@
   function beginDefine(startX, startY) {
     selDragMode = 'define';
     selDragStart = { mouseX: startX, mouseY: startY, x: startX, y: startY, w: 0, h: 0 };
-    showSelection({ x: startX, y: startY, w: 0, h: 0 });
+    showSelection({ x: startX, y: startY, w: 0, h: 0, rotation: 0 });
   }
   function updateDefine(curX, curY) {
     const x0 = Math.min(selDragStart.mouseX, curX);
@@ -1712,6 +3152,7 @@
     const w = Math.abs(curX - selDragStart.mouseX);
     const h = Math.abs(curY - selDragStart.mouseY);
     selection.x = x0; selection.y = y0; selection.w = w; selection.h = h;
+    selection.rotation = 0;
     updateSelectionBoxStyle();
   }
   function finalizeDefine() {
@@ -1722,14 +3163,14 @@
     const x1 = Math.min(imgW, Math.ceil(selection.x + selection.w));
     const y1 = Math.min(imgH, Math.ceil(selection.y + selection.h));
     if (x1 - x0 < 1 || y1 - y0 < 1) { commitSelection(true); return; }
-    selection = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    selection = { x: x0, y: y0, w: x1 - x0, h: y1 - y0, rotation: 0 };
     updateSelectionBoxStyle();
   }
 
   function beginMove(mouseX, mouseY) {
     liftSelectionContent();
     selDragMode = 'move';
-    selDragStart = { mouseX, mouseY, x: selection.x, y: selection.y, w: selection.w, h: selection.h };
+    selDragStart = { mouseX, mouseY, x: selection.x, y: selection.y, w: selection.w, h: selection.h, rotation: selection.rotation || 0 };
   }
   function updateMove(mouseX, mouseY) {
     const dx = (mouseX - selDragStart.mouseX) / zoom;
@@ -1744,11 +3185,21 @@
     liftSelectionContent();
     selDragMode = 'resize';
     selResizeHandle = handle;
-    selDragStart = { mouseX, mouseY, x: selection.x, y: selection.y, w: selection.w, h: selection.h };
+    selDragStart = { mouseX, mouseY, x: selection.x, y: selection.y, w: selection.w, h: selection.h, rotation: selection.rotation || 0 };
   }
   function updateResize(mouseX, mouseY, shiftKey) {
-    const dx = (mouseX - selDragStart.mouseX) / zoom;
-    const dy = (mouseY - selDragStart.mouseY) / zoom;
+    // Convert screen delta into the selection's local (unrotated) space so handles
+    // stay correct after rotation.
+    let dx = (mouseX - selDragStart.mouseX) / zoom;
+    let dy = (mouseY - selDragStart.mouseY) / zoom;
+    const rot = selDragStart.rotation || 0;
+    if (rot) {
+      const r = -rot * Math.PI / 180;
+      const cos = Math.cos(r), sin = Math.sin(r);
+      const lx = dx * cos - dy * sin;
+      const ly = dx * sin + dy * cos;
+      dx = lx; dy = ly;
+    }
     let { x, y, w, h } = selDragStart;
     const hd = selResizeHandle;
     const MIN = 2;
@@ -1779,14 +3230,68 @@
       }
     }
 
-    selection.x = newX; selection.y = newY; selection.w = newW; selection.h = newH;
+    // Keep the visual center stable under rotation when only one side is dragged.
+    if (rot) {
+      const oldCx = selDragStart.x + selDragStart.w / 2;
+      const oldCy = selDragStart.y + selDragStart.h / 2;
+      const newCx = newX + newW / 2;
+      const newCy = newY + newH / 2;
+      // local center delta → world
+      let dcx = newCx - oldCx, dcy = newCy - oldCy;
+      const r = rot * Math.PI / 180;
+      const cos = Math.cos(r), sin = Math.sin(r);
+      const wdx = dcx * cos - dcy * sin;
+      const wdy = dcx * sin + dcy * cos;
+      // Place so unrotated rect center maps correctly… simpler: store unrotated x,y
+      // as the AABB of the local box; center stays old center + rotated local-center shift
+      selection.x = oldCx + wdx - newW / 2;
+      selection.y = oldCy + wdy - newH / 2;
+      selection.w = newW;
+      selection.h = newH;
+    } else {
+      selection.x = newX; selection.y = newY; selection.w = newW; selection.h = newH;
+    }
     updateSelectionBoxStyle();
     redrawOverlay();
+  }
+
+  function beginRotate(mouseX, mouseY) {
+    liftSelectionContent();
+    selDragMode = 'rotate';
+    const { cx, cy } = selectionCenter();
+    const p = clientToImageFloat(mouseX, mouseY);
+    const startAngle = Math.atan2(p.y - cy, p.x - cx);
+    selDragStart = {
+      mouseX, mouseY,
+      startAngle,
+      startRotation: selection.rotation || 0,
+      cx, cy
+    };
+    selectionBoxEl.classList.add('rotating');
+  }
+  function updateRotate(mouseX, mouseY, shiftKey) {
+    const p = clientToImageFloat(mouseX, mouseY);
+    const angle = Math.atan2(p.y - selDragStart.cy, p.x - selDragStart.cx);
+    let deg = selDragStart.startRotation + (angle - selDragStart.startAngle) * (180 / Math.PI);
+    if (shiftKey) deg = snapDeg45(deg);
+    selection.rotation = normalizeDeg(deg);
+    updateSelectionBoxStyle();
+    redrawOverlay();
+    const label = document.getElementById('selRotateLabel');
+    if (label) {
+      // free rotate: show precise value; shift-snap: clean whole number
+      if (shiftKey) label.textContent = formatDeg(selection.rotation);
+      else {
+        const precise = Math.round(normalizeDeg(deg) * 10) / 10;
+        label.textContent = (Number.isInteger(precise) ? String(precise) : precise.toFixed(1)) + '°';
+      }
+    }
   }
 
   selectionBoxEl.addEventListener('mousedown', e => {
     if (e.button !== 0) return;
     if (e.target.classList.contains('handle')) return;
+    if (e.target.classList.contains('rotate-handle')) return;
     e.preventDefault(); e.stopPropagation();
     beginMove(e.clientX, e.clientY);
   });
@@ -1796,13 +3301,143 @@
       beginResize(h.dataset.handle, e.clientX, e.clientY);
     });
   });
+  const rotateHandleEl = selectionBoxEl.querySelector('.rotate-handle');
+  if (rotateHandleEl) {
+    rotateHandleEl.addEventListener('mousedown', e => {
+      e.preventDefault(); e.stopPropagation();
+      beginRotate(e.clientX, e.clientY);
+    });
+  }
+
+  // Manual rotation input
+  const selRotationInput = document.getElementById('selRotationInput');
+  if (selRotationInput) {
+    selRotationInput.addEventListener('change', () => {
+      if (!selection) return;
+      let v = parseFloat(selRotationInput.value);
+      if (isNaN(v)) { syncRotationInput(selection.rotation || 0); return; }
+      setSelectionRotation(v, { snap: false });
+    });
+    selRotationInput.addEventListener('keydown', e => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { selRotationInput.blur(); }
+    });
+  }
+  const selRotSnap45 = document.getElementById('selRotSnap45');
+  if (selRotSnap45) {
+    selRotSnap45.addEventListener('click', () => {
+      if (!selection) return;
+      setSelectionRotation(snapDeg45(selection.rotation || 0), { snap: false });
+    });
+  }
+  const selRotZero = document.getElementById('selRotZero');
+  if (selRotZero) {
+    selRotZero.addEventListener('click', () => {
+      if (!selection) return;
+      setSelectionRotation(0, { snap: false });
+    });
+  }
 
   // ================= end selection system =================
 
   // ---------------- pointer events ----------------
+  // When true, pointer went down outside the image; first entry into bounds starts the stroke.
+  let pendingOutsideStroke = false;
+  let drawPointerDown = false; // left button held for a draw/select gesture over the canvas area
+
+  function isDrawToolName(t) {
+    return t === 'brush' || t === 'pixelbrush' || t === 'eraser'
+      || t === 'double' || t === 'shape' || t === 'fill';
+  }
+
+  function startDrawStrokeAt(x, y, e) {
+    pushHistory();
+    isDrawing = true;
+    lastPixel = { x, y };
+    if (tool === 'brush' || tool === 'pixelbrush') {
+      forEachTargetLayer(() => stampAt(x, y, false));
+      scheduleComposite();
+    } else if (tool === 'eraser') {
+      forEachTargetLayer(() => stampAt(x, y, true));
+      scheduleComposite();
+    } else if (tool === 'double') {
+      beginDoubleStroke(x, y);
+    } else if (tool === 'shape') {
+      shapeDragStart = { x, y };
+      renderShapePreview(x, y, e && e.shiftKey, e && e.altKey);
+    } else if (tool === 'fill') {
+      forEachTargetLayer(() => floodFill(x, y));
+      flushComposite();
+      isDrawing = false;
+    }
+  }
+
+  /** True if client point is over the canvas-wrap work area (not topbar/panels). */
+  function isOverCanvasWorkArea(clientX, clientY) {
+    const r = canvasWrap.getBoundingClientRect();
+    return clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom;
+  }
+
+  /**
+   * If the cursor is outside the image but near/inside the work area, return the
+   * nearest in-bounds pixel (edge). null if too far from the image element.
+   */
+  function edgePixelIfNearCanvas(e) {
+    const { clientX, clientY } = getEventClientXY(e);
+    const rect = canvas.getBoundingClientRect();
+    // Allow a generous hit margin so you can press just outside the image and still engage.
+    const margin = 48;
+    if (clientX < rect.left - margin || clientX > rect.right + margin ||
+        clientY < rect.top - margin || clientY > rect.bottom + margin) {
+      return null;
+    }
+    const fx = (clientX - rect.left) / zoom;
+    const fy = (clientY - rect.top) / zoom;
+    return {
+      x: Math.max(0, Math.min(imgW - 1, Math.floor(fx))),
+      y: Math.max(0, Math.min(imgH - 1, Math.floor(fy))),
+      inside: fx >= 0 && fy >= 0 && fx < imgW && fy < imgH
+    };
+  }
+
+  function tryBeginOutsideStroke(e) {
+    if (!pendingOutsideStroke || isDrawing) return false;
+    // Require button still held (mousemove can fire without buttons after up)
+    if (e.buttons !== undefined && (e.buttons & 1) === 0 && !e.touches) return false;
+    const edge = edgePixelIfNearCanvas(e);
+    if (!edge) return false;
+    // Only start once we're actually on/over the image (or right at its edge)
+    const { clientX, clientY } = getEventClientXY(e);
+    const rect = canvas.getBoundingClientRect();
+    const onImage = clientX >= rect.left && clientX <= rect.right &&
+      clientY >= rect.top && clientY <= rect.bottom;
+    if (!onImage && !edge.inside) return false;
+    pendingOutsideStroke = false;
+    startDrawStrokeAt(edge.x, edge.y, e);
+    return true;
+  }
+
   function onPointerDown(e) {
     if (e.button === 2 || e.button === 1) return;
+    // Ignore UI chrome (panels / modals / topbar)
+    if (e.target && e.target.closest && e.target.closest(
+      '#topbar, #toolbar, #layersPanel, #statusbar, .modal-backdrop, #layerCtxMenu, #layerDragGhost, #customColorPicker, #settingsPopover'
+    )) return;
+
+    // Selection box (move / resize / rotate handles) has its own handlers.
+    // Must skip here: this listener is capture-phase and would otherwise commit
+    // the selection and start a new marquee before the handle's mousedown runs.
+    if (e.target && e.target.closest && e.target.closest('#selectionBox')) return;
+
+    // In-place text editor
+    if (e.target && e.target.closest && e.target.closest('.inline-text-editor')) return;
+
+    const { clientX, clientY } = getEventClientXY(e);
+    if (!isOverCanvasWorkArea(clientX, clientY)) return;
+
     const { x, y } = getPixelCoords(e);
+    pendingOutsideStroke = false;
+    drawPointerDown = true;
 
     if (awaitingColorPick) {
       if (inBounds(x, y)) {
@@ -1814,6 +3449,7 @@
         document.getElementById('posLabel').textContent = inBounds(x, y) ? `${x}, ${y}` : '—';
         if (awaitingColorPick.modalId === 'colorKeyModalBackdrop') renderKeyPreview();
         else if (awaitingColorPick.modalId === 'recolorModalBackdrop') renderRecolorPreview();
+        else if (awaitingColorPick.modalId === 'outlineModalBackdrop') renderOutlinePreview();
       }
       awaitingColorPick = null;
       e.preventDefault();
@@ -1821,6 +3457,8 @@
     }
 
     if (tool === 'select') {
+      // Clicking empty canvas commits and starts a new marquee; selection-box
+      // interactions are excluded above.
       if (selection) commitSelection(false);
       e.preventDefault();
       beginDefine(x, y);
@@ -1828,25 +3466,31 @@
     }
 
     if (tool === 'text') {
+      if (!inBounds(x, y)) return;
       e.preventDefault();
       startInlineTextEdit(x, y);
       return;
     }
 
-    if (!inBounds(x, y)) return;
+    if (tool === 'eyedropper') {
+      if (!inBounds(x, y)) return;
+      e.preventDefault();
+      pickColorAt(x, y);
+      return;
+    }
+
+    if (!isDrawToolName(tool)) return;
+
     e.preventDefault();
+    if (!inBounds(x, y)) {
+      // Pressed in the work area but outside the image — wait for drag onto the image.
+      pendingOutsideStroke = true;
+      // If already on the canvas element edge (float rounding), start immediately.
+      tryBeginOutsideStroke(e);
+      return;
+    }
 
-    if (tool === 'eyedropper') { pickColorAt(x, y); return; }
-
-    pushHistory();
-    isDrawing = true;
-    lastPixel = { x, y };
-
-    if (tool === 'brush' || tool === 'pixelbrush') { forEachTargetLayer(() => stampAt(x, y, false)); composite(); }
-    else if (tool === 'eraser') { forEachTargetLayer(() => stampAt(x, y, true)); composite(); }
-    else if (tool === 'double') { beginDoubleStroke(x, y); }
-    else if (tool === 'shape') { shapeDragStart = { x, y }; renderShapePreview(x, y, e.shiftKey); }
-    else if (tool === 'fill') { forEachTargetLayer(() => floodFill(x, y)); composite(); isDrawing = false; }
+    startDrawStrokeAt(x, y, e);
   }
 
   function onPointerMove(e) {
@@ -1854,13 +3498,21 @@
     document.getElementById('posLabel').textContent = inBounds(x, y) ? `${x}, ${y}` : '—';
 
     if (selDragMode === 'define') { updateDefine(x, y); return; }
-    if (selDragMode === 'move') { updateMove(e.clientX, e.clientY); return; }
-    if (selDragMode === 'resize') { updateResize(e.clientX, e.clientY, e.shiftKey); return; }
+    {
+      const { clientX, clientY } = getEventClientXY(e);
+      if (selDragMode === 'move') { updateMove(clientX, clientY); return; }
+      if (selDragMode === 'resize') { updateResize(clientX, clientY, e.shiftKey); return; }
+      if (selDragMode === 'rotate') { updateRotate(clientX, clientY, e.shiftKey); return; }
+    }
+
+    // Started outside: enter the image → begin stroke at the edge pixel.
+    if (pendingOutsideStroke && !isDrawing) {
+      if (tryBeginOutsideStroke(e)) return;
+      return;
+    }
 
     if (tool === 'shape' && isDrawing && shapeDragStart) {
-      const cx = Math.max(0, Math.min(imgW, x));
-      const cy = Math.max(0, Math.min(imgH, y));
-      renderShapePreview(cx, cy, e.shiftKey);
+      renderShapePreview(x, y, e.shiftKey, e.altKey);
       return;
     }
 
@@ -1875,35 +3527,51 @@
         if (lastPixel) lineBetween(lastPixel.x, lastPixel.y, cx, cy, tool === 'eraser');
         else stampAt(cx, cy, tool === 'eraser');
       });
-      composite();
+      scheduleComposite();
     }
     lastPixel = { x: cx, y: cy };
   }
 
   function onPointerUp(e) {
+    pendingOutsideStroke = false;
+    drawPointerDown = false;
     if (selDragMode === 'define') { finalizeDefine(); selDragMode = null; return; }
-    if (selDragMode === 'move' || selDragMode === 'resize') { selDragMode = null; selResizeHandle = null; return; }
+    if (selDragMode === 'move' || selDragMode === 'resize' || selDragMode === 'rotate') {
+      selectionBoxEl.classList.remove('rotating');
+      selDragMode = null;
+      selResizeHandle = null;
+      if (selection) syncRotationInput(selection.rotation || 0);
+      return;
+    }
     if (tool === 'double' && isDrawing) finishDoubleStroke();
     if (tool === 'shape' && isDrawing && shapeDragStart) {
       const { x, y } = getPixelCoords(e);
-      const cx = Math.max(0, Math.min(imgW, x));
-      const cy = Math.max(0, Math.min(imgH, y));
-      finishShape(cx, cy, e ? e.shiftKey : false);
+      finishShape(x, y, e ? e.shiftKey : false, e ? e.altKey : false);
+    }
+    if (isDrawing && (tool === 'brush' || tool === 'pixelbrush' || tool === 'eraser')) {
+      flushComposite();
     }
     isDrawing = false;
     lastPixel = null;
   }
 
-  canvasWrap.addEventListener('mousedown', onPointerDown);
+  // Capture phase on window so mousedown in the dark padding around the image
+  // (still inside #canvas-wrap) is always seen, even if a child stops bubbling.
+  window.addEventListener('mousedown', onPointerDown, true);
   window.addEventListener('mousemove', onPointerMove);
   window.addEventListener('mouseup', onPointerUp);
-  canvasWrap.addEventListener('touchstart', onPointerDown, { passive: false });
+  window.addEventListener('touchstart', onPointerDown, { passive: false, capture: true });
   window.addEventListener('touchmove', onPointerMove, { passive: false });
   window.addEventListener('touchend', onPointerUp);
   canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvasWrap.addEventListener('contextmenu', e => e.preventDefault());
 
   // ---------------- tool selection ----------------
   function selectToolUI(toolName) {
+    // Remember non-eyedropper tool so a one-shot pick can switch back.
+    if (toolName === 'eyedropper' && tool !== 'eyedropper') {
+      lastToolBeforeEyedropper = tool || 'brush';
+    }
     document.querySelectorAll('.tool-btn').forEach(b => b.classList.toggle('active', b.dataset.tool === toolName));
     tool = toolName;
     document.getElementById('sizeGroup').style.display = (tool === 'brush' || tool === 'pixelbrush' || tool === 'eraser' || tool === 'double') ? 'block' : 'none';
@@ -2114,7 +3782,12 @@
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (e.shiftKey) openDownloadModal(); else downloadPNG(); return; }
     const map = { b: 'brush', p: 'pixelbrush', d: 'double', e: 'eraser', f: 'fill', i: 'eyedropper', s: 'select', t: 'text', u: 'shape' };
-    if (map[e.key.toLowerCase()]) document.querySelector(`.tool-btn[data-tool="${map[e.key.toLowerCase()]}"]`).click();
+    if (map[e.key.toLowerCase()]) {
+      const tname = map[e.key.toLowerCase()];
+      if (activeTextEditor) finishInlineTextEdit(false);
+      if (tname !== 'select' && selection) commitSelection(false);
+      selectToolUI(tname); // use selectToolUI so eyedropper remembers last tool
+    }
     if (e.key === '[') { setBrushSize(brushSize - 1); syncSizeUI(); }
     if (e.key === ']') { setBrushSize(brushSize + 1); syncSizeUI(); }
   }, true);
@@ -2132,55 +3805,61 @@
   document.getElementById('btnFlipH').addEventListener('click', () => {
     commitSelection(false);
     pushHistory();
+    markAllDirty();
+    const sctx = ensureScratch(imgW, imgH);
     layers.forEach(l => {
       const cx = l.ctx;
-      const snap = cx.getImageData(0, 0, imgW, imgH);
-      const tmp = document.createElement('canvas'); tmp.width = imgW; tmp.height = imgH;
-      tmp.getContext('2d').putImageData(snap, 0, 0);
+      sctx.clearRect(0, 0, imgW, imgH);
+      sctx.drawImage(l.canvas, 0, 0);
       cx.save(); cx.clearRect(0, 0, imgW, imgH);
       cx.translate(imgW, 0); cx.scale(-1, 1);
-      cx.drawImage(tmp, 0, 0);
+      cx.drawImage(scratchCanvas, 0, 0);
       cx.restore();
     });
-    composite();
+    composite({ immediateThumbs: true });
   });
 
   document.getElementById('btnFlipV').addEventListener('click', () => {
     commitSelection(false);
     pushHistory();
+    markAllDirty();
+    const sctx = ensureScratch(imgW, imgH);
     layers.forEach(l => {
       const cx = l.ctx;
-      const snap = cx.getImageData(0, 0, imgW, imgH);
-      const tmp = document.createElement('canvas'); tmp.width = imgW; tmp.height = imgH;
-      tmp.getContext('2d').putImageData(snap, 0, 0);
+      sctx.clearRect(0, 0, imgW, imgH);
+      sctx.drawImage(l.canvas, 0, 0);
       cx.save(); cx.clearRect(0, 0, imgW, imgH);
       cx.translate(0, imgH); cx.scale(1, -1);
-      cx.drawImage(tmp, 0, 0);
+      cx.drawImage(scratchCanvas, 0, 0);
       cx.restore();
     });
-    composite();
+    composite({ immediateThumbs: true });
   });
 
   function rotate(dir) {
     commitSelection(false);
     pushHistory();
+    markAllDirty();
     const oldW = imgW, oldH = imgH;
     const newW = oldH, newH = oldW;
+    const sctx = ensureScratch(oldW, oldH);
     layers.forEach(l => {
       const cx = l.ctx;
-      const tmp = document.createElement('canvas'); tmp.width = oldW; tmp.height = oldH;
-      tmp.getContext('2d').drawImage(l.canvas, 0, 0);
+      sctx.clearRect(0, 0, oldW, oldH);
+      sctx.drawImage(l.canvas, 0, 0);
       l.canvas.width = newW; l.canvas.height = newH;
       cx.save();
       if (dir === 'right') { cx.translate(newW, 0); cx.rotate(Math.PI / 2); }
       else { cx.translate(0, newH); cx.rotate(-Math.PI / 2); }
-      cx.drawImage(tmp, 0, 0);
+      cx.drawImage(scratchCanvas, 0, 0);
       cx.restore();
     });
     imgW = newW; imgH = newH;
     canvas.width = imgW; canvas.height = imgH;
     overlayCanvas.width = imgW; overlayCanvas.height = imgH;
-    composite();
+    clipMaskW = 0; clipMaskH = 0;
+    pixelBufferPool.clear(); // dimensions changed; old buffers invalid
+    composite({ immediateThumbs: true });
     updateCanvasDisplaySize();
     updateDimsLabel();
   }
@@ -2347,6 +4026,67 @@
     });
     composite();
     lastOperation = () => applyRecolor(fromHex, toHex, tol, fromTransparent);
+  }
+
+  /**
+   * Inward outline of matching pixels: for each pixel that matches target colour,
+   * if any pixel within Chebyshev distance `thickness` is NOT a match (or OOB),
+   * repaint this pixel with the outline colour (on top, never outside the shape).
+   */
+  function outlineImageData(imgData, targetRgb, outlineRgb, tol, thickness) {
+    const d = imgData.data;
+    const w = imgData.width, h = imgData.height;
+    const match = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        if (d[i + 3] === 0) continue;
+        if (rgbDistance(d[i], d[i + 1], d[i + 2], targetRgb.r, targetRgb.g, targetRgb.b) <= tol) {
+          match[y * w + x] = 1;
+        }
+      }
+    }
+    const T = Math.max(1, thickness | 0);
+    const toPaint = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (!match[y * w + x]) continue;
+        let nearOutside = false;
+        for (let dy = -T; dy <= T && !nearOutside; dy++) {
+          for (let dx = -T; dx <= T && !nearOutside; dx++) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) > T) continue;
+            const nx = x + dx, ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) { nearOutside = true; break; }
+            if (!match[ny * w + nx]) nearOutside = true;
+          }
+        }
+        if (nearOutside) toPaint[y * w + x] = 1;
+      }
+    }
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (!toPaint[y * w + x]) continue;
+        const i = (y * w + x) * 4;
+        d[i] = outlineRgb.r;
+        d[i + 1] = outlineRgb.g;
+        d[i + 2] = outlineRgb.b;
+        // keep original alpha — stays inside existing pixels
+      }
+    }
+  }
+
+  function applyOutline(targetHex, outlineHex, tol, thickness) {
+    commitSelection(false);
+    pushHistory();
+    const targetRgb = hexToRgb(targetHex);
+    const outlineRgb = hexToRgb(outlineHex);
+    forEachTargetLayer(() => {
+      const imgData = ctx.getImageData(0, 0, imgW, imgH);
+      outlineImageData(imgData, targetRgb, outlineRgb, tol, thickness);
+      ctx.putImageData(imgData, 0, 0);
+    });
+    composite();
+    lastOperation = () => applyOutline(targetHex, outlineHex, tol, thickness);
   }
 
   // ---- filters dropdown ----
@@ -2553,6 +4293,78 @@
     document.getElementById('recolorModalBackdrop').classList.remove('open');
   });
 
+  // ---- outline modal ----
+  function renderOutlinePreview() {
+    const targetHex = document.getElementById('outlineTargetHex').value;
+    const outlineHex = document.getElementById('outlineColorHex').value;
+    const tol = parseInt(document.getElementById('outlineTolerance').value, 10);
+    const thickness = parseInt(document.getElementById('outlineThickness').value, 10);
+    const pv = document.getElementById('outlinePreview');
+    const pctx = pv.getContext('2d');
+    const w = pv.width, h = pv.height;
+    pctx.clearRect(0, 0, w, h);
+    const tmp = document.createElement('canvas');
+    tmp.width = imgW; tmp.height = imgH;
+    const tctx = tmp.getContext('2d');
+    tctx.drawImage(ctx.canvas, 0, 0);
+    const imgData = tctx.getImageData(0, 0, imgW, imgH);
+    outlineImageData(imgData, hexToRgb(targetHex), hexToRgb(outlineHex), tol, thickness);
+    tctx.putImageData(imgData, 0, 0);
+    const scale = Math.min(w / imgW, h / imgH);
+    const dw = imgW * scale, dh = imgH * scale;
+    pctx.imageSmoothingEnabled = false;
+    pctx.drawImage(tmp, (w - dw) / 2, (h - dh) / 2, dw, dh);
+  }
+  function openOutlineModal() {
+    document.getElementById('outlineModalBackdrop').classList.add('open');
+    renderOutlinePreview();
+  }
+  document.getElementById('outlineTargetPicker').addEventListener('input', e => {
+    document.getElementById('outlineTargetHex').value = e.target.value;
+    renderOutlinePreview();
+  });
+  document.getElementById('outlineTargetHex').addEventListener('change', e => {
+    let v = e.target.value.trim(); if (!v.startsWith('#')) v = '#' + v;
+    if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v)) {
+      document.getElementById('outlineTargetPicker').value = v.length === 4
+        ? '#' + v[1] + v[1] + v[2] + v[2] + v[3] + v[3]
+        : v;
+      document.getElementById('outlineTargetHex').value = document.getElementById('outlineTargetPicker').value;
+      renderOutlinePreview();
+    }
+  });
+  document.getElementById('outlineColorPicker').addEventListener('input', e => {
+    document.getElementById('outlineColorHex').value = e.target.value;
+    renderOutlinePreview();
+  });
+  document.getElementById('outlineColorHex').addEventListener('change', e => {
+    let v = e.target.value.trim(); if (!v.startsWith('#')) v = '#' + v;
+    if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v)) {
+      document.getElementById('outlineColorPicker').value = v.length === 4
+        ? '#' + v[1] + v[1] + v[2] + v[2] + v[3] + v[3]
+        : v;
+      document.getElementById('outlineColorHex').value = document.getElementById('outlineColorPicker').value;
+      renderOutlinePreview();
+    }
+  });
+  document.getElementById('outlineTolerance').addEventListener('input', e => {
+    document.getElementById('outlineToleranceVal').textContent = e.target.value;
+    renderOutlinePreview();
+  });
+  document.getElementById('outlineThickness').addEventListener('input', e => {
+    document.getElementById('outlineThicknessVal').textContent = e.target.value;
+    renderOutlinePreview();
+  });
+  document.getElementById('confirmOutline').addEventListener('click', () => {
+    applyOutline(
+      document.getElementById('outlineTargetHex').value,
+      document.getElementById('outlineColorHex').value,
+      parseInt(document.getElementById('outlineTolerance').value, 10),
+      parseInt(document.getElementById('outlineThickness').value, 10)
+    );
+    document.getElementById('outlineModalBackdrop').classList.remove('open');
+  });
+
   // eyedropper-for-modal: click the pencil icon, then click anywhere on the canvas to sample a color into that modal
   let awaitingColorPick = null; // { hexInputId, colorInputId, modalId }
   function startColorPickFor(hexInputId, colorInputId, modalId) {
@@ -2562,6 +4374,9 @@
   }
   document.getElementById('keyEyedropper').addEventListener('click', () => startColorPickFor('keyColorHex', 'keyColorPicker', 'colorKeyModalBackdrop'));
   document.getElementById('fromEyedropper').addEventListener('click', () => startColorPickFor('fromColorHex', 'fromColorPicker', 'recolorModalBackdrop'));
+  document.getElementById('toEyedropper').addEventListener('click', () => startColorPickFor('toColorHex', 'toColorPicker', 'recolorModalBackdrop'));
+  document.getElementById('outlineTargetEyedropper').addEventListener('click', () => startColorPickFor('outlineTargetHex', 'outlineTargetPicker', 'outlineModalBackdrop'));
+  document.getElementById('outlineColorEyedropper').addEventListener('click', () => startColorPickFor('outlineColorHex', 'outlineColorPicker', 'outlineModalBackdrop'));
 
   document.querySelectorAll('#filtersMenu button[data-filter]').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -2578,6 +4393,7 @@
         case 'threshold': openThresholdModal(); break;
         case 'colorkey': openColorKeyModal(); break;
         case 'recolor': openRecolorModal(); break;
+        case 'outline': openOutlineModal(); break;
       }
     });
   });
@@ -2738,13 +4554,18 @@
     const transparent = document.getElementById('newTransparent').checked;
     history.length = 0; redoStack.length = 0; updateHistoryButtons();
     setCanvasSize(w, h, transparent ? 'transparent' : 'white');
+    // Fresh project → reset name (use image filename when starting from an image)
     if (pendingNewCanvasImage) {
       layers[0].name = pendingNewCanvasImageName || 'image';
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(pendingNewCanvasImage, 0, 0, w, h);
       composite();
       renderLayerList();
+      setProjectName(pendingNewCanvasImageName || 'untitled');
+    } else {
+      setProjectName('untitled');
     }
+    documentDirty = false;
     fitZoom();
     newModal.classList.remove('open');
   });
@@ -3050,26 +4871,128 @@
     if (e.dataTransfer.files && e.dataTransfer.files[0]) loadImageFile(e.dataTransfer.files[0]);
   });
 
+  // ---------------- project name + autosave ----------------
+  const LS_AUTOSAVE = 'imagers.autosave.enabled';
+  const LS_AUTOSAVE_COUNT = 'imagers.autosave.count';
+  const LS_PROJECT_NAME = 'imagers.project.name';
+  const AUTOSAVE_INTERVAL_MS = 60 * 1000;
+
+  let documentDirty = false;
+  let autosaveTimer = null;
+  let autosaveCount = parseInt(localStorage.getItem(LS_AUTOSAVE_COUNT) || '0', 10) || 0;
+
+  function sanitizeFilename(name) {
+    const s = String(name || '').trim().replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, ' ');
+    return s || 'untitled';
+  }
+  function getProjectName() {
+    const el = document.getElementById('projectNameInput');
+    return sanitizeFilename(el ? el.value : 'untitled');
+  }
+  function setProjectName(name) {
+    const el = document.getElementById('projectNameInput');
+    if (el) el.value = name || 'untitled';
+    try { localStorage.setItem(LS_PROJECT_NAME, el ? el.value : 'untitled'); } catch (_) {}
+  }
+  function markDocumentDirty() {
+    documentDirty = true;
+  }
+
+  // Restore saved project name
+  try {
+    const savedName = localStorage.getItem(LS_PROJECT_NAME);
+    if (savedName) setProjectName(savedName);
+  } catch (_) {}
+
+  const projectNameInput = document.getElementById('projectNameInput');
+  if (projectNameInput) {
+    projectNameInput.addEventListener('change', () => {
+      setProjectName(projectNameInput.value);
+    });
+    projectNameInput.addEventListener('keydown', e => e.stopPropagation());
+  }
+
+  function isAutosaveEnabled() {
+    return localStorage.getItem(LS_AUTOSAVE) === '1';
+  }
+  function setAutosaveEnabled(on) {
+    localStorage.setItem(LS_AUTOSAVE, on ? '1' : '0');
+    const cb = document.getElementById('autosaveCheck');
+    if (cb) cb.checked = !!on;
+    if (on) startAutosaveTimer();
+    else stopAutosaveTimer();
+  }
+  function stopAutosaveTimer() {
+    if (autosaveTimer) { clearInterval(autosaveTimer); autosaveTimer = null; }
+  }
+  function startAutosaveTimer() {
+    stopAutosaveTimer();
+    if (!isAutosaveEnabled()) return;
+    autosaveTimer = setInterval(runAutosaveTick, AUTOSAVE_INTERVAL_MS);
+  }
+  function runAutosaveTick() {
+    if (!isAutosaveEnabled()) return;
+    if (!documentDirty) return;
+    // Don't interrupt modal workflows
+    if (typeof anyModalOpen === 'function' && anyModalOpen()) return;
+    autosaveCount += 1;
+    try { localStorage.setItem(LS_AUTOSAVE_COUNT, String(autosaveCount)); } catch (_) {}
+    const base = getProjectName();
+    const filename = `${base} (autosave${autosaveCount}).json`;
+    exportProjectJSON(filename);
+    documentDirty = false;
+  }
+
+  // First launch: ask about autosave
+  (function initAutosavePreference() {
+    let pref = null;
+    try { pref = localStorage.getItem(LS_AUTOSAVE); } catch (_) {}
+    if (pref === null) {
+      const want = confirm(
+        'Enable autosave?\n\n' +
+        'When on, the editor downloads a project .json about once a minute whenever something changed.\n' +
+        'Files are named like “untitled (autosave1).json”.\n\n' +
+        'OK = enable   Cancel = leave off'
+      );
+      try { localStorage.setItem(LS_AUTOSAVE, want ? '1' : '0'); } catch (_) {}
+      pref = want ? '1' : '0';
+    }
+    const cb = document.getElementById('autosaveCheck');
+    if (cb) {
+      cb.checked = pref === '1';
+      cb.addEventListener('change', () => setAutosaveEnabled(cb.checked));
+    }
+    if (pref === '1') startAutosaveTimer();
+  })();
+
   // ---------------- project save/load (.json) ----------------
-  function exportProjectJSON() {
-    const data = {
+  function buildProjectData() {
+    return {
       type: 'image-editor-project',
       version: 1,
+      name: getProjectName(),
       width: imgW,
       height: imgH,
       activeLayerIndex,
       layers: layers.map(l => ({
-        id: l.id, name: l.name, visible: l.visible, opacity: l.opacity, clipped: l.clipped,
+        id: l.id, name: l.name, visible: l.visible, opacity: l.opacity,
+        clipped: l.clipped, clipBaseId: l.clipBaseId || null,
         data: l.canvas.toDataURL('image/png')
       }))
     };
+  }
+
+  function exportProjectJSON(filenameOverride) {
+    const data = buildProjectData();
     const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.download = 'project.json';
+    const base = getProjectName();
+    link.download = filenameOverride || `${base}.json`;
     link.href = url;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (!filenameOverride) documentDirty = false;
   }
 
   function importProjectJSON(file) {
@@ -3099,7 +5022,8 @@
               canvas: c, ctx: cx,
               visible: ld.visible !== false,
               opacity: typeof ld.opacity === 'number' ? ld.opacity : 1,
-              clipped: !!ld.clipped
+              clipped: !!ld.clipped,
+              clipBaseId: ld.clipBaseId || null
             });
           };
           img.onerror = reject;
@@ -3111,10 +5035,14 @@
         imgW = data.width; imgH = data.height;
         layers = newLayers;
         activeLayerIndex = Math.min(Math.max(0, data.activeLayerIndex || 0), layers.length - 1);
+        sanitizeClips();
         ctx = layers[activeLayerIndex].ctx;
         canvas.width = imgW; canvas.height = imgH;
         overlayCanvas.width = imgW; overlayCanvas.height = imgH;
-        history.length = 0; redoStack.length = 0; updateHistoryButtons();
+        if (data.name) setProjectName(data.name);
+        // Reset undo without leaving dirty autosave state for the loaded file
+        clearHistoryStacks();
+        documentDirty = false;
         composite();
         renderLayerList();
         updateCanvasDisplaySize();
@@ -3149,7 +5077,7 @@
   // ---------------- download ----------------
   function downloadPNG() {
     const link = document.createElement('a');
-    link.download = 'edit.png';
+    link.download = `${getProjectName()}.png`;
     link.href = canvas.toDataURL('image/png');
     link.click();
   }
@@ -3163,11 +5091,14 @@
   });
 
   function openDownloadModal() {
+    const fn = document.getElementById('downloadFilename');
+    if (fn && !fn.value.trim()) fn.value = getProjectName();
+    else if (fn) fn.value = getProjectName();
     document.getElementById('downloadModalBackdrop').classList.add('open');
   }
 
   document.getElementById('confirmDownload').addEventListener('click', () => {
-    let name = document.getElementById('downloadFilename').value.trim() || 'edit';
+    let name = sanitizeFilename(document.getElementById('downloadFilename').value.trim() || getProjectName());
     const ext = downloadFiletype === 'jpeg' ? 'jpg' : downloadFiletype;
     let sourceCanvas = canvas;
     if (downloadFiletype === 'jpeg') {
@@ -3195,6 +5126,7 @@
   buildSwatches();
   document.querySelectorAll('input[type="range"]').forEach(updateRangeFill);
   setCanvasSize(64, 64, 'transparent');
+  documentDirty = false; // blank start is not a user edit
   setTimeout(fitZoom, 30);
   updateHistoryButtons();
 
